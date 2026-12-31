@@ -64,7 +64,7 @@ function buttonBank(el,items,selected,change){el.replaceChildren();for(const [v,
 const panel=document.querySelector('main'),sel=$('selector'),handle=$('handle');
 for(const b of BANDS){
  const label=document.createElement('span');
- label.textContent=b.id+' m';
+ label.textContent=b.id;
  $('bands').append(label)
 }
 let held=null;
