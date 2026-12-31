@@ -42,30 +42,60 @@ class KiwiReceiver {
   async start(hz,width) {
     if(this.state==='connecting'||this.state==='live')return;
     this.hz=hz;this.width=width;this.emit('connecting','Otevírám audio kanál…');
+    let context=null;
     try {
       // Create/resume synchronously from the user's tap for iOS autoplay restrictions.
       const AudioContext=window.AudioContext||window.webkitAudioContext;
       if(!AudioContext)throw new Error('Tento prohlížeč nepodporuje Web Audio.');
-      const ctx=new AudioContext();this.ctx=ctx;
+      const ctx=new AudioContext();this.ctx=context=ctx;
       this.gain=ctx.createGain();this.gain.gain.value=this.volume;this.gain.connect(ctx.destination);
       await ctx.resume();
       if(this.ctx!==ctx||this.state!=='connecting'){try{await ctx.close()}catch{}return;}
+      this.retried=false;
+      this.connect();
+    } catch(e) {if(this.ctx===context)this.stop('error',e?.message||'Zvuk nelze spustit.');}
+  }
+  resumeAudio(){
+    const ctx=this.ctx;
+    if(ctx&&(ctx.state==='suspended'||ctx.state==='interrupted'))ctx.resume().catch(()=>{});
+  }
+  recover(reason){
+    if(this.state!=='live'||this.retried||!this.ctx){this.stop('error',reason);return;}
+    this.retried=true;
+    this.disconnect();
+    this.emit('connecting','Obnovuji příjem…');
+    this.retryTimer=setTimeout(()=>{
+      this.retryTimer=null;
+      if(this.state!=='connecting'||!this.ctx)return;
+      try{this.connect()}catch{this.stop('error',reason)}
+    },1500);
+  }
+  connect(){
+      this.pausedAt=0;
       this.nextTime=0;this.rate=0;this.configured=false;this.lastFrame=0;this.startAt=Date.now();this.ignoreUntil=0;this.lastTuneAt=0;this.lastMeterAt=0;
       // Use native external API path; do not identify as the Kiwi web frontend.
       const ws=new WebSocket(RX_ORIGIN.replace('https:','wss:')+'/'+Math.floor(Date.now()/1000)+'/SND');
       this.ws=ws;ws.binaryType='arraybuffer';
       ws.onopen=()=>{if(this.ws===ws){this.send('SET auth t=kiwi p=');this.emit('connecting','Připojeno k DL0HC, čekám na PCM…');}};
       ws.onmessage=e=>{if(this.ws===ws)this.receive(e.data);};
-      ws.onerror=()=>{if(this.ws===ws)this.stop('error','Spojení WSS se nezdařilo. Zkontroluj síť nebo zkus později.');};
-      ws.onclose=e=>{if(this.ws===ws)this.stop('error','Přijímač ukončil spojení'+(e.code?' ('+e.code+')':'')+'.');};
+      ws.onerror=()=>{if(this.ws===ws)this.recover('Spojení WSS se nezdařilo. Zkontroluj síť nebo zkus později.');};
+      ws.onclose=e=>{if(this.ws!==ws)return;
+        const reason='Přijímač ukončil spojení ('+e.code+').';
+        if([1006,1011,1012,1013].includes(e.code))this.recover(reason);
+        else this.stop('error',reason);};
       this.keepalive=setInterval(()=>this.send('SET keepalive'),1000);
       this.watchdog=setInterval(()=>{
         const now=Date.now();
-        if(this.ctx?.state==='suspended'&&this.state==='live'){this.stop('idle','Přehrávání bylo pozastaveno prohlížečem. Stiskni START RX.');return;}
+        if(this.ws!==ws)return;
+        if(this.ctx?.state==='suspended'||this.ctx?.state==='interrupted'){
+          if(!this.pausedAt){this.pausedAt=now;this.resumeAudio();}
+          if(now-this.pausedAt>12000)this.stop('idle','Přehrávání bylo pozastaveno prohlížečem. Zapni příjem znovu.');
+          return;
+        }
+        if(this.pausedAt){this.pausedAt=0;this.startAt=now;if(this.lastFrame)this.lastFrame=now;}
         if(now-this.startAt>12000&&!this.lastFrame){this.stop('error','Přijímač neposlal použitelný audio stream. Zkus později.');return;}
-        if(this.lastFrame&&now-this.lastFrame>8000)this.stop('error','Audio stream byl přerušen. Zkus později.');
+        if(this.lastFrame&&now-this.lastFrame>8000)this.recover('Audio stream byl přerušen. Zkus později.');
       },1000);
-    } catch(e) {this.stop('error',e?.message||'Zvuk nelze spustit.');}
   }
   receive(packet) {
     const fields=messageFields(packet);
@@ -104,6 +134,7 @@ class KiwiReceiver {
     const ctx=this.ctx;if(ctx.state!=='running')return;
     const now=ctx.currentTime;
     this.lastFrame=Date.now();
+    if(this.lastFrame-this.startAt>30000)this.retried=false;
     // Bound latency: clear accumulated buffers rather than playing stale radio audio.
     // Keep already scheduled samples across ordinary tuning changes.
     // 220 ms initial jitter cushion absorbs short receiver/network pauses.
@@ -136,10 +167,15 @@ class KiwiReceiver {
   }
   setVolume(value){this.volume=Math.max(0,Math.min(1,Number(value)));if(this.gain&&this.ctx)this.gain.gain.setTargetAtTime(this.volume,this.ctx.currentTime,.015);}
   flush(){for(const src of this.sources){try{src.stop();src.disconnect()}catch{}}this.sources.clear();this.nextTime=0;}
-  stop(state='idle',detail='Příjem vypnutý.') {
+  disconnect() {
+    clearTimeout(this.retryTimer);this.retryTimer=null;this.configured=false;
     clearInterval(this.keepalive);clearInterval(this.watchdog);clearTimeout(this.retuneTimer);this.retuneTimer=null;
     const ws=this.ws;this.ws=null;if(ws){ws.onclose=null;ws.onerror=null;ws.onmessage=null;try{ws.close(1000,'RX stopped')}catch{}}
-    this.flush();const ctx=this.ctx;this.ctx=null;this.gain=null;if(ctx)try{ctx.close().catch(()=>{})}catch{}
+    this.flush();
+  }
+  stop(state='idle',detail='Příjem vypnutý.') {
+    this.disconnect();
+    const ctx=this.ctx;this.ctx=null;this.gain=null;if(ctx)try{ctx.close().catch(()=>{})}catch{}
     this.rate=0;this.configured=false;this.lastFrame=0;this.onMeter(null);this.emit(state,detail);
   }
 }
