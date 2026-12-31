@@ -1,0 +1,149 @@
+/* Heritage CW · Native KiwiSDR external API client.
+ * Protocol fields verified against jks-prv/kiwiclient (independent JS implementation).
+ * External API endpoint, not the browser-only path. One explicit user-initiated channel.
+ */
+(() => {
+'use strict';
+const RX_ORIGIN='https://kiwi.770net.de:8073';
+const CW_PITCH=750;
+function tuneCommand(hz,width) {
+  // The UI displays the received carrier (RF passband center). Kiwi's native
+  // frequency command expects the BFO/zero-beat reference, offset by CW pitch.
+  return 'SET mod=cw low_cut='+Math.round(CW_PITCH-width/2)+' high_cut='+Math.round(CW_PITCH+width/2)+' freq='+((hz-CW_PITCH)/1000).toFixed(3);
+}
+function decodeAudio(packet) {
+  if(!(packet instanceof ArrayBuffer) || packet.byteLength<=10) return null;
+  const bytes=new Uint8Array(packet);
+  if(bytes[0]!==83||bytes[1]!==78||bytes[2]!==68) return null;
+  // Reject compressed or stereo frames, including initial frames before server acknowledges uncompressed PCM.
+  if((bytes[3]&0x18)!==0||(packet.byteLength-10)%2!==0) return null;
+  const dv=new DataView(packet), samples=new Float32Array((packet.byteLength-10)/2);
+  const littleEndian=(bytes[3]&0x80)!==0;
+  for(let i=0;i<samples.length;i++) samples[i]=dv.getInt16(10+2*i,littleEndian)/32768;
+  return {samples,rssi:dv.getUint16(8,false)/10-127,seq:dv.getUint32(4,true)};
+}
+function messageFields(packet) {
+  if(typeof packet==='string') return packet.startsWith('MSG ')?packet.slice(4).split(/\s+/):[];
+  if(!(packet instanceof ArrayBuffer)||packet.byteLength<4)return [];
+  const b=new Uint8Array(packet);
+  if(b[0]!==77||b[1]!==83||b[2]!==71)return [];
+  return new TextDecoder().decode(b.subarray(4)).split(/\s+/);
+}
+class KiwiReceiver {
+  constructor(callbacks={}) {
+    this.onState=callbacks.onState||(()=>{});
+    this.onMeter=callbacks.onMeter||(()=>{});
+    this.state='idle'; this.ws=null;this.ctx=null;this.gain=null;this.sources=new Set();
+    this.hz=14060000; this.width=250; this.volume=.55;this.rate=0;this.nextTime=0;
+    this.keepalive=null;this.watchdog=null;this.retuneTimer=null;this.lastFrame=0;this.startAt=0;this.ignoreUntil=0;this.configured=false;this.lastTuneAt=0;this.lastMeterAt=0;
+  }
+  emit(state,detail=''){this.state=state;this.onState(state,detail);}
+  send(command){if(this.ws?.readyState===WebSocket.OPEN)this.ws.send(command);}
+  async start(hz,width) {
+    if(this.state==='connecting'||this.state==='live')return;
+    this.hz=hz;this.width=width;this.emit('connecting','Otevírám audio kanál…');
+    try {
+      // Create/resume synchronously from the user's tap for iOS autoplay restrictions.
+      const AudioContext=window.AudioContext||window.webkitAudioContext;
+      if(!AudioContext)throw new Error('Tento prohlížeč nepodporuje Web Audio.');
+      const ctx=new AudioContext();this.ctx=ctx;
+      this.gain=ctx.createGain();this.gain.gain.value=this.volume;this.gain.connect(ctx.destination);
+      await ctx.resume();
+      if(this.ctx!==ctx||this.state!=='connecting'){try{await ctx.close()}catch{}return;}
+      this.nextTime=0;this.rate=0;this.configured=false;this.lastFrame=0;this.startAt=Date.now();this.ignoreUntil=0;this.lastTuneAt=0;this.lastMeterAt=0;
+      // Use native external API path; do not identify as the Kiwi web frontend.
+      const ws=new WebSocket(RX_ORIGIN.replace('https:','wss:')+'/'+Math.floor(Date.now()/1000)+'/SND');
+      this.ws=ws;ws.binaryType='arraybuffer';
+      ws.onopen=()=>{if(this.ws===ws){this.send('SET auth t=kiwi p=');this.emit('connecting','Připojeno k DL0HC, čekám na PCM…');}};
+      ws.onmessage=e=>{if(this.ws===ws)this.receive(e.data);};
+      ws.onerror=()=>{if(this.ws===ws)this.stop('error','Spojení WSS se nezdařilo. Zkontroluj síť nebo zkus později.');};
+      ws.onclose=e=>{if(this.ws===ws)this.stop('error','Přijímač ukončil spojení'+(e.code?' ('+e.code+')':'')+'.');};
+      this.keepalive=setInterval(()=>this.send('SET keepalive'),1000);
+      this.watchdog=setInterval(()=>{
+        const now=Date.now();
+        if(this.ctx?.state==='suspended'&&this.state==='live'){this.stop('idle','Přehrávání bylo pozastaveno prohlížečem. Stiskni START RX.');return;}
+        if(now-this.startAt>12000&&!this.lastFrame){this.stop('error','Přijímač neposlal použitelný audio stream. Zkus později.');return;}
+        if(this.lastFrame&&now-this.lastFrame>8000)this.stop('error','Audio stream byl přerušen. Zkus později.');
+      },1000);
+    } catch(e) {this.stop('error',e?.message||'Zvuk nelze spustit.');}
+  }
+  receive(packet) {
+    const fields=messageFields(packet);
+    if(fields.length){
+      for(const field of fields){
+        const i=field.indexOf('='), key=i<0?field:field.slice(0,i),val=i<0?'':field.slice(i+1);
+        if(['too_busy','down','redirect','inactivity_timeout','kick_by_admin','ip_limit','no_api','camp_disconnect'].includes(key)){
+          this.stop('error',key==='too_busy'?'DL0HC je obsazený. Uvolni kanál a zkus později.':'Přijímač spojení odmítl nebo ukončil: '+key+'.');return;
+        }
+        if(key==='badp'&&val!=='0'){this.stop('error','Přijímač nepovolil externí přístup (kód '+val+').');return;}
+        if(key==='audio_rate'&&Number(val)>0)this.send('SET AR OK in='+Math.round(Number(val))+' out='+Math.round(this.ctx?.sampleRate||44100));
+        if(key==='sample_rate'){
+          const rate=Number(val);if(!Number.isFinite(rate)||rate<8000||rate>96000)continue;
+          this.rate=rate;
+          if(!this.configured){
+            this.configured=true;
+            this.send('SET squelch=0 max=0');
+            this.send('SET genattn=0');
+            this.send('SET gen=0 mix=-1');
+            this.send(tuneCommand(this.hz,this.width));
+            this.lastTuneAt=Date.now();
+            this.send('SET agc=1 hang=0 thresh=-100 slope=6 decay=1000 manGain=50');
+            this.send('SET compression=0');
+            this.send('SET ident_user=Heritage-CW');
+            this.send('SET keepalive');
+            // Discard the receiver's stale audio frames left from its previous channel.
+            this.ignoreUntil=Date.now()+150;
+          }
+        }
+        if(key==='freq_offset'&&Number(val)!==0){this.stop('error','Přijímač má nepodporovaný frekvenční offset.');return;}
+      }
+      return;
+    }
+    const a=decodeAudio(packet);
+    if(!a||!this.configured||!this.rate||!this.ctx||!this.gain||Date.now()<this.ignoreUntil)return;
+    const ctx=this.ctx;if(ctx.state!=='running')return;
+    const now=ctx.currentTime;
+    this.lastFrame=Date.now();
+    // Bound latency: clear accumulated buffers rather than playing stale radio audio.
+    // Keep already scheduled samples across ordinary tuning changes.
+    // 220 ms initial jitter cushion absorbs short receiver/network pauses.
+    // Only reset on genuine excessive backlog; if starved, restart from now.
+    if(this.nextTime>now+1.1){this.flush();}
+    if(this.nextTime<now+.006){this.nextTime=now+.22;}
+    const buf=ctx.createBuffer(1,a.samples.length,Math.round(this.rate));
+    buf.copyToChannel(a.samples,0);
+    const src=ctx.createBufferSource();src.buffer=buf;src.connect(this.gain);this.sources.add(src);
+    src.onended=()=>{this.sources.delete(src);try{src.disconnect()}catch{}};
+    src.start(this.nextTime);this.nextTime+=buf.duration;
+    if(Date.now()-this.lastMeterAt>=150){this.lastMeterAt=Date.now();this.onMeter(a.rssi);}
+    if(this.state!=='live')this.emit('live','Živý příjem · DL0HC · Německo');
+  }
+  retune(hz,width) {
+    if(hz===this.hz&&width===this.width)return;
+    this.hz=hz;this.width=width;
+    if(!this.configured)return;
+    // Throttle tuning to 10 commands/s, always send the latest selected value.
+    // Do NOT flush PCM or mute audio on tuning: that caused repeated dropouts.
+    if(this.retuneTimer!==null)return;
+    const commit=()=>{
+      this.retuneTimer=null;
+      if(!this.configured)return;
+      this.lastTuneAt=Date.now();
+      this.send(tuneCommand(this.hz,this.width));
+    };
+    const delay=Math.max(0,100-(Date.now()-this.lastTuneAt));
+    if(delay===0)commit();else this.retuneTimer=setTimeout(commit,delay);
+  }
+  setVolume(value){this.volume=Math.max(0,Math.min(1,Number(value)));if(this.gain&&this.ctx)this.gain.gain.setTargetAtTime(this.volume,this.ctx.currentTime,.015);}
+  flush(){for(const src of this.sources){try{src.stop();src.disconnect()}catch{}}this.sources.clear();this.nextTime=0;}
+  stop(state='idle',detail='Příjem vypnutý.') {
+    clearInterval(this.keepalive);clearInterval(this.watchdog);clearTimeout(this.retuneTimer);this.retuneTimer=null;
+    const ws=this.ws;this.ws=null;if(ws){ws.onclose=null;ws.onerror=null;ws.onmessage=null;try{ws.close(1000,'RX stopped')}catch{}}
+    this.flush();const ctx=this.ctx;this.ctx=null;this.gain=null;if(ctx)try{ctx.close().catch(()=>{})}catch{}
+    this.rate=0;this.configured=false;this.lastFrame=0;this.onMeter(null);this.emit(state,detail);
+  }
+}
+window.KiwiReceiver=KiwiReceiver;
+// Pure protocol helpers exposed for deterministic, offline tests.
+window.HeritageKiwiProtocol={decodeAudio,messageFields,tuneCommand};
+})();
