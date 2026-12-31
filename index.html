@@ -1,4 +1,4 @@
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=11"></head>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=13"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ SDR</h1><div>CW QRP</div></header>
@@ -9,7 +9,7 @@
 <div class="bank"><label>FILTER</label><div id="filters"></div></div>
 <section class="controls">
 <div><div id="knob" tabindex="0" role="slider" aria-label="Hlavní ladění"><div class="rim" aria-hidden="true"><div class="face"><i></i></div></div></div>
-<div class="fine"><button id="minus" aria-label="Snížit o 10 Hz">−</button><b>VFO</b><button id="plus" aria-label="Zvýšit o 10 Hz">+</button></div></div>
+<div class="fine"><button id="minus" aria-label="Snížit o 1 Hz">−</button><b>VFO</b><button id="plus" aria-label="Zvýšit o 1 Hz">+</button></div></div>
 <div><div id="selector"><div class="slot"></div><div id="bands"></div><div class="lever"><i></i></div></div><div class="fine"><b>BAND</b></div></div>
 </section>
 <section class="low"><button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i><b aria-hidden="true"></b></i><span>OFF</span></button><div class="audio">
@@ -18,21 +18,23 @@
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
 </main>
-<script src="vfo.js?v=12"></script><script src="kiwi.js?v=3"></script>
+<script src="vfo.js?v=13"></script><script src="kiwi.js?v=3"></script>
 <script>
 'use strict';
 const BANDS=[{id:'80',lo:3500000,hi:3570000,q:3560000,s:3555000},{id:'40',lo:7000000,hi:7040000,q:7030000,s:7035000},{id:'30',lo:10100000,hi:10130000,q:10116000,s:10125000},{id:'20',lo:14000000,hi:14070000,q:14060000,s:14055000}];
 const STORAGE='heritage-cw-v1';
 const clamp=(n,l,h)=>Math.max(l,Math.min(h,n));
 function readState(){try{return JSON.parse(localStorage.getItem(STORAGE))||{}}catch{return {}}}
-const step=10;
+const step=1;
 const saved=readState(), memory=Object.fromEntries(BANDS.map(b=>[b.id,Number.isFinite(saved.memory?.[b.id])?clamp(Math.round(saved.memory[b.id]/step)*step,b.lo,b.hi):b.q]));
 let band=BANDS.find(b=>b.id===saved.band)||BANDS[3], hz=memory[band.id], bw=saved.revision===4&&[100,250,500,1000].includes(saved.bw)?saved.bw:500;
-let angle=(hz-band.lo)/100*4+38;
-function rotate(degrees){
- angle=(angle+degrees)%360;
- $('knob').style.setProperty('--angle',angle+'deg')
+let position=hz,frame=0;
+function draw(){
+ frame=0;
+ paint(band,position);
+ $('knob').style.setProperty('--angle',((position-band.lo)*360/TURN_HZ+38)+'deg');
 }
+function scheduleDraw(){if(!frame)frame=requestAnimationFrame(draw)}
 const $=id=>document.getElementById(id);
 let preset=null;
 function showPreset(){
@@ -56,7 +58,7 @@ function buttonBank(el,items,selected,change){el.replaceChildren();for(const [v,
 function selectBand(i){
  const next=BANDS[clamp(i,0,3)];if(next===band)return;
  document.querySelector('main').style.setProperty('--travel',(140+100*Math.abs(BANDS.indexOf(next)-BANDS.indexOf(band)))+'ms');
- preset=null;band=next;hz=memory[band.id];render();persist()
+ paint(band,hz);preset=null;band=next;position=hz=memory[band.id];render();persist()
 }
 const sel=$('selector');
 buttonBank($('bands'),BANDS.map((b,i)=>[i,b.id+' m']),BANDS.indexOf(band),selectBand);
@@ -70,38 +72,65 @@ const scales=BANDS.map(b=>{
  const row=document.createElement('div');row.className='row';row.innerHTML='<strong>'+b.id+'</strong><div class="window"><div class="scale"></div></div>';$('glass').append(row);return row.querySelector('.scale')
 });
 function banks(){buttonBank($('filters'),[[100,'100 Hz'],[250,'250 Hz'],[500,'500 Hz'],[1000,'1 kHz']],bw,v=>{bw=v;banks();render();persist()})}
-function format(n){return (n/1000000).toFixed(5)}
-function paint(band,hz){
- const scale=scales[BANDS.indexOf(band)],anchor=Math.floor(hz/1000)*1000;
- if(scale.anchor!==anchor){
- scale.anchor=anchor;scale.replaceChildren();
- for(let t=Math.max(band.lo,anchor-8000);t<=Math.min(band.hi,anchor+8000);t+=100){
- const tick=document.createElement('div');tick.className='tick'+(t%1000===0?' major':t%500===0?' mid':'');tick.style.left=(50+(t-anchor)/80)+'%';
- if(t%2000===0){const num=document.createElement('span');num.className='number';num.textContent=(t/1e6).toFixed(3);tick.append(num)}scale.append(tick)}
- for(const f of [band.q,band.s])if(Math.abs(f-anchor)<=8000){let q=document.createElement('span');q.className=f===band.s?'qmark qrs':'qmark qrp';q.style.left=(50+(f-anchor)/80)+'%';scale.append(q)}
- }
- scale.style.transform='translateX('+((anchor-hz)/80)+'%)';
+function format(n){return (n/1000000).toFixed(6)}
+// A single strip per band. Only its compositor transform changes during tuning.
+function paint(b,f){
+ scales[BANDS.indexOf(b)].style.transform='translate3d('+((b.lo-f)*100/SPAN_HZ)+'%,0,0)';
 }
-BANDS.forEach(b=>paint(b,memory[b.id]));
+BANDS.forEach((b,i)=>{
+ const strip=scales[i],marks=document.createDocumentFragment();
+ const offset=f=>(50+(f-b.lo)*100/SPAN_HZ)+'%';
+ strip.style.willChange='transform';
+ for(let t=b.lo;t<=b.hi;t+=100){
+   const tick=document.createElement('div');
+   tick.className='tick'+(t%1000===0?' major':t%500===0?' mid':'');
+   tick.style.left=offset(t);
+   if(t%2000===0){
+     const num=document.createElement('span');num.className='number';
+     num.textContent=(t/1e6).toFixed(3);tick.append(num)
+   }
+   marks.append(tick)
+ }
+ for(const f of [b.q,b.s]){
+   const q=document.createElement('span');q.className=f===b.s?'qmark qrs':'qmark qrp';
+   q.style.left=offset(f);marks.append(q)
+ }
+ strip.append(marks);
+ strip.style.borderTopColor='transparent';strip.parentElement.classList.add('printed');
+ paint(b,memory[b.id])
+});
+function updateReading(){
+ for(const x of [$('dial'),$('knob')]){
+   x.setAttribute('aria-valuenow',hz);x.setAttribute('aria-valuetext',format(hz)+' MHz')
+ }
+}
 function render(){
  const dial=$('dial'),i=BANDS.indexOf(band);
  document.querySelector('main').style.setProperty('--pos',i);
  Array.from($('bands').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
- paint(band,hz);
- for(const x of [dial,$('knob')]){x.setAttribute('aria-valuemin',band.lo);x.setAttribute('aria-valuemax',band.hi);x.setAttribute('aria-valuenow',hz);x.setAttribute('aria-valuetext',format(hz)+' MHz')}
+ scheduleDraw();updateReading();
+ for(const x of [dial,$('knob')]){x.setAttribute('aria-valuemin',band.lo);x.setAttribute('aria-valuemax',band.hi)}
  for(const [id,f] of [['qrp',band.q],['qrs',band.s]]){
  const btn=$(id);if(btn.dataset.freq!==String(f)){btn.dataset.freq=f;btn.textContent=id.toUpperCase();btn.setAttribute('aria-label',id.toUpperCase()+' '+f/1000+' kHz')}
 
  }showPreset();rx.retune(hz,bw);
 }
-function tune(n,id=null,fromKnob=false){const next=clamp(Math.round(n/step)*step,band.lo,band.hi);if(next===hz&&!id)return;preset=id;if(next===hz){showPreset();return}if(!fromKnob)rotate((next-hz)*.04);hz=next;memory[band.id]=hz;render();persist()}
+function tune(n,id=null){
+ position=clamp(n,band.lo,band.hi);
+ scheduleDraw();
+ const next=Math.round(position);
+ if(next===hz&&!id)return;
+ if(preset!==id){preset=id;showPreset()}
+ if(next===hz)return;
+ hz=next;memory[band.id]=hz;
+ updateReading();rx.retune(hz,bw);persist()
+}
 $('minus').onclick=()=>tune(hz-step);$('plus').onclick=()=>tune(hz+step);$('qrp').onclick=()=>tune(band.q,'qrp');$('qrs').onclick=()=>tune(band.s,'qrs');
 function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
 for(const el of [$('dial'),$('knob')]){el.addEventListener('keydown',key);el.addEventListener('wheel',e=>{e.preventDefault();tune(hz+(e.deltaY>0?-step:step))},{passive:false})}
-rotate(0);
-const tuningState=()=>({hz,step,band});
+const tuningState=()=>({position,band});
 bindTuning($('dial'),false,tuningState,tune);
-bindTuning($('knob'),true,tuningState,n=>tune(n,null,true),rotate);
+bindTuning($('knob'),true,tuningState,tune);
 const tile=document.createElement('canvas');tile.width=tile.height=160;const g=tile.getContext('2d');const noise=g.createImageData(160,160);for(let i=0;i<noise.data.length;i+=4){const k=Math.random()*255;noise.data.set([k,k,k,255],i)}g.putImageData(noise,0,0);document.body.style.setProperty('--grain','url('+tile.toDataURL()+')');
 window.addEventListener('resize',render);banks();render();persist();
 </script></body></html>

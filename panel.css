@@ -179,3 +179,4 @@ main .fine button{border-radius:50%}
  box-shadow:0 0 0 1px #36432c,0 0 4px #acff98,0 0 9px #8dfa755e;
 }
 #listen[data-active=true] i b:after{bottom:63%}
+.window.printed:before{content:"";position:absolute;inset:19% 0 auto;height:1.6px;background:#3b2309}
