@@ -1,12 +1,11 @@
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=6"></head>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=8"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ SDR</h1><div>CW QRP</div></header>
 <section class="bezel"><div id="dial" tabindex="0" role="slider" aria-label="Ladicí stupnice">
-<div id="glass" aria-hidden="true"></div><div class="aperture"><div class="needle"></div></div></div></section>
+<div id="glass" aria-hidden="true"></div><div class="aperture" aria-hidden="true"></div><div class="needle"></div></div></section>
 <div class="units">MHz</div>
-<div class="presets"><button id="qrp"></button><button id="qrs"></button></div>
-<div class="bank"><label>STEP</label><div id="steps"></div></div>
+
 <div class="bank"><label>FILTER</label><div id="filters"></div></div>
 <section class="controls">
 <div><div id="knob" tabindex="0" role="slider" aria-label="Hlavní ladění"><div class="rim"><div class="face"><i></i></div></div></div>
@@ -15,20 +14,20 @@
 </section>
 <section class="low"><button id="listen" aria-label="START RX"><span>ON</span><i></i><span>OFF</span></button><div class="audio">
 <div class="signal"><span>RX</span><i id="rxlight" role="img" aria-label="Příjem vypnutý"></i></div>
-<div class="vol"><label for="volume">AF GAIN</label><input id="volume" type="range" min="0" max="100" value="55"></div>
+<div class="presets"><button id="qrp"></button><button id="qrs"></button></div>
 </div></section>
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
-</main><aside><a href="https://kiwi.770net.de:8073/" target="_blank" rel="noopener noreferrer">KiwiSDR DL0HC · Hattingen</a> · v0.7</aside>
-<script src="vfo.js?v=6"></script><script src="kiwi.js?v=3"></script>
+</main><aside><a href="https://kiwi.770net.de:8073/" target="_blank" rel="noopener noreferrer">KiwiSDR DL0HC · Hattingen</a> · v0.8</aside>
+<script src="vfo.js?v=8"></script><script src="kiwi.js?v=3"></script>
 <script>
 'use strict';
 const BANDS=[{id:'80',lo:3500000,hi:3570000,q:3560000,s:3555000},{id:'40',lo:7000000,hi:7040000,q:7030000,s:7035000},{id:'30',lo:10100000,hi:10130000,q:10116000,s:10125000},{id:'20',lo:14000000,hi:14070000,q:14060000,s:14055000}];
 const STORAGE='heritage-cw-v1';
 const clamp=(n,l,h)=>Math.max(l,Math.min(h,n));
 function readState(){try{return JSON.parse(localStorage.getItem(STORAGE))||{}}catch{return {}}}
-const saved=readState(), memory=Object.fromEntries(BANDS.map(b=>[b.id,Number.isFinite(saved.memory?.[b.id])?clamp(Math.round(saved.memory[b.id]),b.lo,b.hi):b.q]));
-let band=BANDS.find(b=>b.id===saved.band)||BANDS[3], hz=memory[band.id], step=[10,100,1000].includes(saved.step)?saved.step:100, bw=[100,250,500,1000].includes(saved.bw)?saved.bw:500;if(saved.revision!==3&&bw===250)bw=500;
+const saved=readState(), memory=Object.fromEntries(BANDS.map(b=>[b.id,Number.isFinite(saved.memory?.[b.id])?clamp(Math.round(saved.memory[b.id]/100)*100,b.lo,b.hi):b.q]));
+let band=BANDS.find(b=>b.id===saved.band)||BANDS[3], hz=memory[band.id], step=100, bw=[100,250,500,1000].includes(saved.bw)?saved.bw:500;if(saved.revision!==3&&bw===250)bw=500;
 const $=id=>document.getElementById(id);
 const rx=new KiwiReceiver({onState:(state,detail)=>{
  $('rxlight').dataset.state=state;
@@ -37,18 +36,17 @@ const rx=new KiwiReceiver({onState:(state,detail)=>{
  const active=state==='live'||state==='connecting';
  $('listen').dataset.active=String(active);$('listen').setAttribute('aria-label',active?'STOP RX':'START RX');$('listen').setAttribute('aria-pressed',String(active));
 }});
-const vol=Number.isFinite(saved.vol)?clamp(saved.vol,0,100):55;
-$('volume').value=vol;rx.setVolume(vol/100);
-$('volume').oninput=e=>{rx.setVolume(Number(e.target.value)/100);persist()};
+rx.setVolume(.55);
 $('listen').onclick=()=>{if(rx.state==='live'||rx.state==='connecting')rx.stop();else rx.start(hz,bw)};
 window.addEventListener('pagehide',()=>{writeMemory();rx.stop()});
 
 let persistTimer=null;
-function writeMemory(){try{localStorage.setItem(STORAGE,JSON.stringify({revision:3,band:band.id,memory,step,bw,vol:Number($('volume').value)}))}catch{}}
+function writeMemory(){try{localStorage.setItem(STORAGE,JSON.stringify({revision:3,band:band.id,memory,bw}))}catch{}}
 function persist(){if(persistTimer===null)persistTimer=setTimeout(()=>{persistTimer=null;writeMemory()},200)}
 function buttonBank(el,items,selected,change){el.replaceChildren();for(const [v,label] of items){const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.setAttribute('aria-pressed',String(v===selected));btn.addEventListener('click',()=>change(v));el.append(btn)}}
 function selectBand(i){
  const next=BANDS[clamp(i,0,3)];if(next===band)return;
+ document.querySelector('main').style.setProperty('--travel',(140+100*Math.abs(BANDS.indexOf(next)-BANDS.indexOf(band)))+'ms');
  band=next;hz=memory[band.id];render();persist()
 }
 const sel=$('selector');
@@ -62,7 +60,7 @@ sel.onkeydown=e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault()
 const scales=BANDS.map(b=>{
  const row=document.createElement('div');row.className='row';row.innerHTML='<strong>'+b.id+'</strong><div class="window"><div class="scale"></div></div>';$('glass').append(row);return row.querySelector('.scale')
 });
-function banks(){buttonBank($('steps'),[[10,'10 Hz'],[100,'100 Hz'],[1000,'1 kHz']],step,v=>{step=v;banks();render();persist()});buttonBank($('filters'),[[100,'100 Hz'],[250,'250 Hz'],[500,'500 Hz'],[1000,'1 kHz']],bw,v=>{bw=v;banks();render();persist()})}
+function banks(){buttonBank($('filters'),[[100,'100 Hz'],[250,'250 Hz'],[500,'500 Hz'],[1000,'1 kHz']],bw,v=>{bw=v;banks();render();persist()})}
 function format(n){return (n/1000000).toFixed(5)}
 function paint(band,hz){
  const scale=scales[BANDS.indexOf(band)],anchor=Math.floor(hz/1000)*1000;
@@ -71,7 +69,7 @@ function paint(band,hz){
  for(let t=Math.max(band.lo,anchor-8000);t<=Math.min(band.hi,anchor+8000);t+=100){
  const tick=document.createElement('div');tick.className='tick'+(t%1000===0?' major':t%500===0?' mid':'');tick.style.left=(50+(t-anchor)/80)+'%';
  if(t%2000===0){const num=document.createElement('span');num.className='number';num.textContent=(t/1e6).toFixed(3);tick.append(num)}scale.append(tick)}
- for(const f of [band.q,band.s])if(Math.abs(f-anchor)<=8000){let q=document.createElement('span');q.className='qmark';q.style.left=(50+(f-anchor)/80)+'%';scale.append(q)}
+ for(const f of [band.q,band.s])if(Math.abs(f-anchor)<=8000){let q=document.createElement('span');q.className=f===band.s?'qmark qrs':'qmark qrp';q.style.left=(50+(f-anchor)/80)+'%';scale.append(q)}
  }
  scale.style.transform='translateX('+((anchor-hz)/80)+'%)';
 }
@@ -79,7 +77,6 @@ BANDS.forEach(b=>paint(b,memory[b.id]));
 function render(){
  const dial=$('dial'),i=BANDS.indexOf(band);
  document.querySelector('main').style.setProperty('--pos',i);
- scales.forEach((scale,j)=>{const row=scale.parentElement.parentElement;row.style.top=(j*100/3)+'%';row.style.transform='translateY('+(-j*100/3)+'%)';row.classList.toggle('selected',i===j)});
  Array.from($('bands').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
  paint(band,hz);
  for(const x of [dial,$('knob')]){x.setAttribute('aria-valuemin',band.lo);x.setAttribute('aria-valuemax',band.hi);x.setAttribute('aria-valuenow',hz);x.setAttribute('aria-valuetext',format(hz)+' MHz')}
@@ -88,7 +85,7 @@ function render(){
  btn.setAttribute('aria-pressed',String(hz===f));
  }rx.retune(hz,bw);
 }
-function tune(n){const next=clamp(Math.round(n/10)*10,band.lo,band.hi);if(next===hz)return;hz=next;memory[band.id]=hz;render();persist()}
+function tune(n){const next=clamp(Math.round(n/step)*step,band.lo,band.hi);if(next===hz)return;hz=next;memory[band.id]=hz;render();persist()}
 $('minus').onclick=()=>tune(hz-step);$('plus').onclick=()=>tune(hz+step);$('qrp').onclick=()=>tune(band.q);$('qrs').onclick=()=>tune(band.s);
 function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
 for(const el of [$('dial'),$('knob')]){el.addEventListener('keydown',key);el.addEventListener('wheel',e=>{e.preventDefault();tune(hz+(e.deltaY>0?-step:step))},{passive:false})}

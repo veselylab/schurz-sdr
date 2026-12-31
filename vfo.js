@@ -17,7 +17,7 @@ function bindTuning(el,rotary,read,change) {
    if(d.band!==band){drag=null;return}
    const x=e.clientX-d.cx,y=e.clientY-d.cy;
    let delta;
-   if(!rotary)delta=(d.x-x)*8000/d.w/10;
+   if(!rotary)delta=(d.x-x)*8000/d.w/step;
    else if(d.edge){
      if(Math.min(Math.hypot(x,y),Math.hypot(d.x,d.y))<d.w*.12){d.x=x;d.y=y;return}
      delta=Math.atan2(d.x*y-d.y*x,d.x*x+d.y*y)*degrees/4;
@@ -29,7 +29,7 @@ function bindTuning(el,rotary,read,change) {
      delta=(d.axis==='x'?x-d.x:d.y-y)/5;
    }
    d.x=x;d.y=y;
-   const unit=rotary?step:10;
+   const unit=step;
    d.rest+=delta;
    const n=Math.round(d.rest);
    d.rest-=n;
