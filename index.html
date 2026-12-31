@@ -1,4 +1,15 @@
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>SCHURZ · CW SDR</title><link rel="stylesheet" href="panel.css?v=16"></head>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>SCHURZ · CW SDR</title>
+<script>
+// GitHub Pages redirects project URLs to a directory. Keep assets relative to
+// that directory when displaying the shorter address in the browser.
+if (location.hostname === 'veselylab.github.io' && location.pathname === '/schurz-sdr/') {
+  const base = document.createElement('base');
+  base.href = location.pathname;
+  document.head.appendChild(base);
+  history.replaceState(history.state, '', location.pathname.slice(0, -1) + location.search + location.hash);
+}
+</script>
+<link rel="stylesheet" href="panel.css?v=16"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ</h1><div>CW SDR</div></header>
