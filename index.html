@@ -1,4 +1,4 @@
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=9"></head>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=10"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ SDR</h1><div>CW QRP</div></header>
@@ -8,7 +8,7 @@
 
 <div class="bank"><label>FILTER</label><div id="filters"></div></div>
 <section class="controls">
-<div><div id="knob" tabindex="0" role="slider" aria-label="Hlavní ladění"><div class="rim"><div class="face"><i></i></div></div></div>
+<div><div id="knob" tabindex="0" role="slider" aria-label="Hlavní ladění"><div class="rim" aria-hidden="true"><div class="face"><i></i><em></em></div></div></div>
 <div class="fine"><button id="minus" aria-label="Nižší frekvence">−</button><b>VFO</b><button id="plus" aria-label="Vyšší frekvence">+</button></div></div>
 <div><div id="selector"><div class="slot"></div><div id="bands"></div><div class="lever"><i></i></div></div><div class="fine"><b>BAND</b></div></div>
 </section>
@@ -17,7 +17,7 @@
 </div></section>
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
-</main><aside><a href="https://kiwi.770net.de:8073/" target="_blank" rel="noopener noreferrer">KiwiSDR DL0HC · Hattingen</a> · v0.9</aside>
+</main>
 <script src="vfo.js?v=8"></script><script src="kiwi.js?v=3"></script>
 <script>
 'use strict';
@@ -83,7 +83,7 @@ function render(){
  Array.from($('bands').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
  paint(band,hz);
  for(const x of [dial,$('knob')]){x.setAttribute('aria-valuemin',band.lo);x.setAttribute('aria-valuemax',band.hi);x.setAttribute('aria-valuenow',hz);x.setAttribute('aria-valuetext',format(hz)+' MHz')}
- $('knob').style.setProperty('--angle',((hz-band.lo)/step*4%360)+'deg');for(const [id,f] of [['qrp',band.q],['qrs',band.s]]){
+ $('knob').style.setProperty('--angle',((hz-band.lo)/step*4+38)+'deg');for(const [id,f] of [['qrp',band.q],['qrs',band.s]]){
  const btn=$(id);if(btn.dataset.freq!==String(f)){btn.dataset.freq=f;btn.textContent=id.toUpperCase();btn.setAttribute('aria-label',id.toUpperCase()+' '+f/1000+' kHz')}
 
  }showPreset();rx.retune(hz,bw);
