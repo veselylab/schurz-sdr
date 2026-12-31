@@ -1,5 +1,8 @@
 'use strict';
-const TURN_HZ=1000, SPAN_HZ=8000;
+// Shaft turns are the sole tuning coordinate. Round only the receiver readout.
+const TRAVEL=70, VISIBLE_TURNS=8;
+function turnsAt(b,hz){return (hz-b.lo)*TRAVEL/(b.hi-b.lo)}
+function carrierAt(b,turns){return b.lo+Math.round(turns*(b.hi-b.lo)/TRAVEL)}
 function bindTuning(el,rotary,read,change) {
  let drag=null;
  el.addEventListener('pointerdown',e=>{
@@ -16,16 +19,16 @@ function bindTuning(el,rotary,read,change) {
    if(d.band!==read().band){drag=null;return}
    const x=e.clientX-d.cx,y=e.clientY-d.cy;
    let delta;
-   if(!rotary)delta=(d.x-x)*SPAN_HZ/d.w;
+   if(!rotary)delta=(d.x-x)*VISIBLE_TURNS/d.w;
    else if(d.edge){
      if(Math.min(Math.hypot(x,y),Math.hypot(d.x,d.y))<d.w*.12){d.x=x;d.y=y;return}
-     delta=Math.atan2(d.x*y-d.y*x,d.x*x+d.y*y)*TURN_HZ/(2*Math.PI);
+     delta=Math.atan2(d.x*y-d.y*x,d.x*x+d.y*y)/(2*Math.PI);
    }else{
      if(!d.axis){
        if(Math.hypot(x-d.x,y-d.y)<2)return;
        d.axis=Math.abs(x-d.x)>Math.abs(y-d.y)?'x':'y';
      }
-     delta=(d.axis==='x'?x-d.x:d.y-y)*TURN_HZ/(Math.PI*d.w);
+     delta=(d.axis==='x'?x-d.x:d.y-y)/(Math.PI*d.w);
    }
    d.x=x;d.y=y;
    if(delta)change(read().position+delta);
