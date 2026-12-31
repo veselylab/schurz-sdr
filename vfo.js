@@ -3,7 +3,7 @@
 const TRAVEL=70, VISIBLE_TURNS=8;
 function turnsAt(b,hz){return (hz-b.lo)*TRAVEL/(b.hi-b.lo)}
 function carrierAt(b,turns){return b.lo+Math.round(turns*(b.hi-b.lo)/TRAVEL)}
-function bindTuning(el,rotary,read,change) {
+function bindTuning(el,read,change) {
  let drag=null;
  el.addEventListener('pointerdown',e=>{
    if(drag||e.button!==0||e.isPrimary===false)return;
@@ -11,7 +11,7 @@ function bindTuning(el,rotary,read,change) {
    const r=el.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
    const x=e.clientX-cx,y=e.clientY-cy;
    el.setPointerCapture(e.pointerId);
-   drag={id:e.pointerId,x,y,cx,cy,w:el.clientWidth||r.width,edge:rotary&&Math.hypot(x,y)>r.width*.23,axis:null,band:read().band};
+   drag={id:e.pointerId,x,y,cx,cy,w:el.clientWidth||r.width,edge:Math.hypot(x,y)>r.width*.23,axis:null,band:read().band};
  });
  function move(e){
    const d=drag;
@@ -19,8 +19,7 @@ function bindTuning(el,rotary,read,change) {
    if(d.band!==read().band){drag=null;return}
    const x=e.clientX-d.cx,y=e.clientY-d.cy;
    let delta;
-   if(!rotary)delta=(d.x-x)*VISIBLE_TURNS/d.w;
-   else if(d.edge){
+   if(d.edge){
      if(Math.min(Math.hypot(x,y),Math.hypot(d.x,d.y))<d.w*.12){d.x=x;d.y=y;return}
      delta=Math.atan2(d.x*y-d.y*x,d.x*x+d.y*y)/(2*Math.PI);
    }else{
