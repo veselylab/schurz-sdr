@@ -1,4 +1,4 @@
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>SCHURZ · CW SDR</title><link rel="stylesheet" href="panel.css?v=13"></head>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>SCHURZ · CW SDR</title><link rel="stylesheet" href="panel.css?v=15"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ</h1><div>CW SDR</div></header>
@@ -10,7 +10,7 @@
 <section class="controls">
 <div><div id="knob" tabindex="0" role="slider" aria-label="Hlavní ladění"><div class="rim" aria-hidden="true"><div class="face"><i></i></div></div></div>
 <div class="fine"><button id="minus" aria-label="Snížit o 1 Hz">−</button><b>VFO</b><button id="plus" aria-label="Zvýšit o 1 Hz">+</button></div></div>
-<div><div id="selector"><div class="slot"></div><div id="bands"></div><div class="lever"><i></i></div></div><div class="fine"><b>BAND</b></div></div>
+<div><div id="selector"><div class="slot"></div><div id="bands" aria-hidden="true"></div><div class="lever"><i id="handle" role="slider" tabindex="0" aria-label="Pásmo" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="3"></i></div></div><div class="fine"><b>BAND</b></div></div>
 </section>
 <section class="low"><button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i><b aria-hidden="true"></b></i><span>OFF</span></button><div class="audio">
 <div class="presets"><button id="qrp"></button><button id="qrs"></button></div>
@@ -61,19 +61,50 @@ let persistTimer=null;
 function writeMemory(){try{localStorage.setItem(STORAGE,JSON.stringify({revision:5,band:band.id,turns:position,bw}))}catch{}}
 function persist(){if(persistTimer===null)persistTimer=setTimeout(()=>{persistTimer=null;writeMemory()},200)}
 function buttonBank(el,items,selected,change){el.replaceChildren();for(const [v,label] of items){const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.setAttribute('aria-pressed',String(v===selected));btn.addEventListener('click',()=>change(v));el.append(btn)}}
+const panel=document.querySelector('main'),sel=$('selector'),handle=$('handle');
+for(const b of BANDS){
+ const label=document.createElement('span');
+ label.textContent=b.id+' m';
+ $('bands').append(label)
+}
+let held=null;
+function moveMask(index,duration){
+ panel.style.setProperty('--travel',duration+'ms');
+ panel.style.setProperty('--pos',index)
+}
 function selectBand(i){
- const next=BANDS[clamp(i,0,3)];if(next===band)return;
- document.querySelector('main').style.setProperty('--travel',(140+100*Math.abs(BANDS.indexOf(next)-BANDS.indexOf(band)))+'ms');
+ const next=BANDS[clamp(i,0,3)];
+ moveMask(BANDS.indexOf(next),140);
+ if(next===band)return;
  preset=null;band=next;hz=carrierAt(band,position);render();persist()
 }
-const sel=$('selector');
-buttonBank($('bands'),BANDS.map((b,i)=>[i,b.id+' m']),BANDS.indexOf(band),selectBand);
-let held=null;
-function choose(e){const r=sel.getBoundingClientRect();selectBand(Math.floor(4*(e.clientY-r.top)/r.height))}
-sel.addEventListener('pointerdown',e=>{if(e.button!==0||!e.isPrimary)return;held=e.pointerId;sel.setPointerCapture(held);choose(e)});
-sel.addEventListener('pointermove',e=>{if(e.pointerId===held)choose(e)});
-for(const type of ['lostpointercapture','pointerup','pointercancel'])sel.addEventListener(type,e=>{if(e.pointerId===held)held=null});
-sel.onkeydown=e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();selectBand(BANDS.indexOf(band)+(e.key==='ArrowUp'?-1:1));$('bands').children[BANDS.indexOf(band)].focus()}};
+handle.addEventListener('pointerdown',e=>{
+ if(held||e.button!==0||!e.isPrimary)return;
+ e.preventDefault();
+ handle.setPointerCapture(e.pointerId);
+ const pitch=sel.getBoundingClientRect().height/4;
+ held={id:e.pointerId,y:e.clientY,start:BANDS.indexOf(band),pitch};
+ handle.classList.add('held')
+});
+function sliderPosition(e){
+ return clamp(held.start+(e.clientY-held.y)/held.pitch,0,3)
+}
+handle.addEventListener('pointermove',e=>{
+ if(held?.id===e.pointerId)moveMask(sliderPosition(e),0)
+});
+function finishBand(e){
+ if(!held || (e.type!=='blur' && held.id!==e.pointerId))return;
+ const target=e.type==='pointerup'?Math.round(sliderPosition(e)):held.start;
+ held=null;
+ handle.classList.remove('held');
+ selectBand(target)
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(type,finishBand);
+window.addEventListener('blur',finishBand);
+handle.onkeydown=e=>{
+ if(held||!['ArrowUp','ArrowDown'].includes(e.key))return;
+ e.preventDefault();selectBand(BANDS.indexOf(band)+(e.key==='ArrowUp'?-1:1))
+};
 const scales=BANDS.map(b=>{
  const row=document.createElement('div');row.className='row';row.innerHTML='<strong>'+b.id+'</strong><div class="window"><div class="scale"></div></div>';$('glass').append(row);return row.querySelector('.scale')
 });
@@ -108,8 +139,10 @@ function updateReading(){
 }
 function render(){
  const dial=$('dial'),i=BANDS.indexOf(band);
- document.querySelector('main').style.setProperty('--pos',i);
- Array.from($('bands').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
+ if(!held)panel.style.setProperty('--pos',i);
+ handle.setAttribute('aria-valuenow',3-i);
+ handle.setAttribute('aria-valuetext',band.id+' m');
+ Array.from($('bands').children).forEach((el,j)=>el.classList.toggle('selected',i===j));
  scheduleDraw();updateReading();
  for(const x of [dial,$('knob')]){x.setAttribute('aria-valuemin',band.lo);x.setAttribute('aria-valuemax',band.hi)}
  for(const [id,f] of [['qrp',band.q],['qrs',band.s]]){
