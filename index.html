@@ -13,7 +13,7 @@
 <div><div id="selector"><div class="slot"></div><div id="bands" aria-hidden="true"></div><div class="lever"><i id="handle" role="slider" tabindex="0" aria-label="Pásmo" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="3"></i></div></div><div class="fine"><b>BAND</b></div></div>
 </section>
 <section class="low"><button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i><b aria-hidden="true"></b></i><span>OFF</span></button><div class="audio">
-<div class="presets"><button id="qrp"></button><button id="qrs"></button></div>
+<div class="presets"><button id="qrp" disabled></button><button id="qrs" disabled></button></div>
 </div></section>
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
@@ -51,6 +51,7 @@ const rx=new KiwiReceiver({onState:(state,detail)=>{
  $('rxdetail').textContent=state==='error'||detail.includes('pozastaveno')?detail:'';
  const active=state==='live'||state==='connecting';
  document.querySelector('main').classList.toggle('powered',active);
+ $('qrp').disabled=$('qrs').disabled=!active;
  if(!active){stopDrive();preset=null;showPreset()}
  $('listen').dataset.active=String(active);$('listen').setAttribute('aria-label',active?'STOP RX':'START RX');$('listen').setAttribute('aria-pressed',String(active));
 }});
@@ -158,14 +159,14 @@ function stopDrive(){
  drive=null; preset=null; showPreset(); writeMemory()
 }
 function recall(id,target){
- if(held||drive?.id===id)return;
+ if($(id).disabled||held||drive?.id===id)return;
  const end=turnsAt(band,target),distance=Math.abs(end-position);
  drive=null;
  if(distance<1e-8||window.matchMedia('(prefers-reduced-motion: reduce)').matches){
    moveShaft(end,id);return
  }
  // Acceleration ramp, constant cruise, then symmetric braking to the stop.
- const speed=Math.min(11,3.8+distance*.21);
+ const speed=.75*Math.min(11,3.8+distance*.21);
  const duration=Math.max(.34,distance/speed+.26);
  drive={id,start:position,end,duration,ramp:Math.min(.26,duration/2),time:null};
  preset=id;showPreset();scheduleDraw()
