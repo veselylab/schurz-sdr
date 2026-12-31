@@ -18,7 +18,7 @@
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
 </main>
-<script src="vfo.js?v=16"></script><script src="kiwi.js?v=3"></script>
+<script src="vfo.js?v=16"></script><script src="kiwi.js?v=4"></script>
 <script>
 'use strict';
 const BANDS=[{id:'80',lo:3500000,hi:3570000,q:3560000,s:3555000},{id:'40',lo:7000000,hi:7040000,q:7030000,s:7035000},{id:'30',lo:10100000,hi:10130000,q:10116000,s:10125000},{id:'20',lo:14000000,hi:14070000,q:14060000,s:14055000}];
@@ -48,7 +48,7 @@ function showPreset(){
  for(const id of ['qrp','qrs']) $(id).setAttribute('aria-pressed',String(preset===id));
 }
 const rx=new KiwiReceiver({onState:(state,detail)=>{
- $('rxdetail').textContent=state==='error'||detail.includes('pozastaveno')?detail:'';
+ $('rxdetail').textContent=state==='error'||detail==='Obnovuji příjem…'||detail.includes('pozastaveno')?detail:'';
  const active=state==='live'||state==='connecting';
  document.querySelector('main').classList.toggle('powered',active);
  $('qrp').disabled=$('qrs').disabled=!active;
@@ -56,6 +56,9 @@ const rx=new KiwiReceiver({onState:(state,detail)=>{
  $('listen').dataset.active=String(active);$('listen').setAttribute('aria-label',active?'STOP RX':'START RX');$('listen').setAttribute('aria-pressed',String(active));
 }});
 rx.setVolume(.55);
+window.addEventListener('pointerdown',()=>rx.resumeAudio?.(),true);
+window.addEventListener('keydown',()=>rx.resumeAudio?.(),true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)rx.resumeAudio?.()});
 $('listen').onclick=()=>{if(rx.state==='live'||rx.state==='connecting')rx.stop();else rx.start(hz,bw)};
 window.addEventListener('pagehide',()=>{stopDrive();writeMemory();rx.stop()});
 $('listen').addEventListener('click',writeMemory);
