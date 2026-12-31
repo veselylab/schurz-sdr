@@ -33,8 +33,10 @@ let position=clamp(Number.isFinite(saved.turns)?saved.turns:
  turnsAt(band,Number.isFinite(legacy)?legacy:band.q),0,TRAVEL);
 let hz=carrierAt(band,position),frame=0;
 let bw=[4,5].includes(saved.revision)&&[100,250,500,1000].includes(saved.bw)?saved.bw:500;
-function draw(){
+let drive=null;
+function draw(now){
  frame=0;
+ if(drive)advanceDrive(now);
  const shift='translate3d('+(-position*100/VISIBLE_TURNS)+'%,0,0)';
  for(const strip of scales)strip.style.transform=shift;
  $('knob').style.setProperty('--angle',(position*360+38)+'deg');
@@ -49,12 +51,12 @@ const rx=new KiwiReceiver({onState:(state,detail)=>{
  $('rxdetail').textContent=state==='error'||detail.includes('pozastaveno')?detail:'';
  const active=state==='live'||state==='connecting';
  document.querySelector('main').classList.toggle('powered',active);
- if(!active){preset=null;showPreset()}
+ if(!active){stopDrive();preset=null;showPreset()}
  $('listen').dataset.active=String(active);$('listen').setAttribute('aria-label',active?'STOP RX':'START RX');$('listen').setAttribute('aria-pressed',String(active));
 }});
 rx.setVolume(.55);
 $('listen').onclick=()=>{if(rx.state==='live'||rx.state==='connecting')rx.stop();else rx.start(hz,bw)};
-window.addEventListener('pagehide',()=>{writeMemory();rx.stop()});
+window.addEventListener('pagehide',()=>{stopDrive();writeMemory();rx.stop()});
 $('listen').addEventListener('click',writeMemory);
 
 let persistTimer=null;
@@ -76,11 +78,12 @@ function selectBand(i){
  const next=BANDS[clamp(i,0,3)];
  moveMask(BANDS.indexOf(next),140);
  if(next===band)return;
- preset=null;band=next;hz=carrierAt(band,position);render();persist()
+ stopDrive();preset=null;band=next;hz=carrierAt(band,position);render();persist()
 }
 handle.addEventListener('pointerdown',e=>{
  if(held||e.button!==0||!e.isPrimary)return;
  e.preventDefault();
+ stopDrive();
  handle.setPointerCapture(e.pointerId);
  const pitch=sel.getBoundingClientRect().height/4;
  held={id:e.pointerId,y:e.clientY,start:BANDS.indexOf(band),pitch};
@@ -149,10 +152,42 @@ function render(){
 
  }showPreset();rx.retune(hz,bw);
 }
-function tune(n,id=null){moveShaft(turnsAt(band,n),id)}
-function moveShaft(turns,id=null){
+// The knob, four dial strips and receiver follow one shaft, even in transit.
+function stopDrive(){
+ if(!drive)return;
+ drive=null; preset=null; showPreset(); writeMemory()
+}
+function recall(id,target){
+ if(held||drive?.id===id)return;
+ const end=turnsAt(band,target),distance=Math.abs(end-position);
+ drive=null;
+ if(distance<1e-8||window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+   moveShaft(end,id);return
+ }
+ // Acceleration ramp, constant cruise, then symmetric braking to the stop.
+ const speed=Math.min(11,3.8+distance*.21);
+ const duration=Math.max(.34,distance/speed+.26);
+ drive={id,start:position,end,duration,ramp:Math.min(.26,duration/2),time:null};
+ preset=id;showPreset();scheduleDraw()
+}
+function advanceDrive(now){
+ const d=drive;
+ if(d.time===null)d.time=now;
+ const t=(now-d.time)/1000, r=d.ramp, left=d.duration-t;
+ if(left<=0){
+   drive=null;moveShaft(d.end,d.id,true);writeMemory();return
+ }
+ const travel=t<r?t*t/(2*r):left<r?d.duration-r-left*left/(2*r):t-r/2;
+ moveShaft(d.start+(d.end-d.start)*travel/(d.duration-r),d.id,true);
+ scheduleDraw()
+}
+function tune(n){moveShaft(turnsAt(band,n))}
+$('knob').addEventListener('pointerdown',e=>{if(e.isPrimary&&e.button===0)stopDrive()});
+function moveShaft(turns,id=null,motor=false){
+ if(!motor)stopDrive();
  position=clamp(turns,0,TRAVEL);
- scheduleDraw();persist();
+ if(!motor)scheduleDraw();
+ persist();
  const next=carrierAt(band,position);
  if(next===hz&&!id)return;
  if(preset!==id){preset=id;showPreset()}
@@ -160,7 +195,7 @@ function moveShaft(turns,id=null){
  hz=next;
  updateReading();rx.retune(hz,bw)
 }
-$('minus').onclick=()=>tune(hz-step);$('plus').onclick=()=>tune(hz+step);$('qrp').onclick=()=>tune(band.q,'qrp');$('qrs').onclick=()=>tune(band.s,'qrs');
+$('minus').onclick=()=>tune(hz-step);$('plus').onclick=()=>tune(hz+step);$('qrp').onclick=()=>recall('qrp',band.q);$('qrs').onclick=()=>recall('qrs',band.s);
 function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
 $('knob').addEventListener('keydown',key);
 $('knob').addEventListener('wheel',e=>{e.preventDefault();tune(hz+(e.deltaY>0?-step:step))},{passive:false})
