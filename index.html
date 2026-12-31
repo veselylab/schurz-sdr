@@ -1,4 +1,4 @@
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=8"></head>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#131313"><title>Schurz QRP · CW SDR</title><link rel="stylesheet" href="panel.css?v=9"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ SDR</h1><div>CW QRP</div></header>
@@ -12,13 +12,12 @@
 <div class="fine"><button id="minus" aria-label="Nižší frekvence">−</button><b>VFO</b><button id="plus" aria-label="Vyšší frekvence">+</button></div></div>
 <div><div id="selector"><div class="slot"></div><div id="bands"></div><div class="lever"><i></i></div></div><div class="fine"><b>BAND</b></div></div>
 </section>
-<section class="low"><button id="listen" aria-label="START RX"><span>ON</span><i></i><span>OFF</span></button><div class="audio">
-<div class="signal"><span>RX</span><i id="rxlight" role="img" aria-label="Příjem vypnutý"></i></div>
+<section class="low"><button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i></i><span>OFF</span></button><div class="audio">
 <div class="presets"><button id="qrp"></button><button id="qrs"></button></div>
 </div></section>
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
-</main><aside><a href="https://kiwi.770net.de:8073/" target="_blank" rel="noopener noreferrer">KiwiSDR DL0HC · Hattingen</a> · v0.8</aside>
+</main><aside><a href="https://kiwi.770net.de:8073/" target="_blank" rel="noopener noreferrer">KiwiSDR DL0HC · Hattingen</a> · v0.9</aside>
 <script src="vfo.js?v=8"></script><script src="kiwi.js?v=3"></script>
 <script>
 'use strict';
@@ -29,11 +28,15 @@ function readState(){try{return JSON.parse(localStorage.getItem(STORAGE))||{}}ca
 const saved=readState(), memory=Object.fromEntries(BANDS.map(b=>[b.id,Number.isFinite(saved.memory?.[b.id])?clamp(Math.round(saved.memory[b.id]/100)*100,b.lo,b.hi):b.q]));
 let band=BANDS.find(b=>b.id===saved.band)||BANDS[3], hz=memory[band.id], step=100, bw=[100,250,500,1000].includes(saved.bw)?saved.bw:500;if(saved.revision!==3&&bw===250)bw=500;
 const $=id=>document.getElementById(id);
+let preset=null;
+function showPreset(){
+ for(const id of ['qrp','qrs']) $(id).setAttribute('aria-pressed',String(preset===id));
+}
 const rx=new KiwiReceiver({onState:(state,detail)=>{
- $('rxlight').dataset.state=state;
- $('rxlight').setAttribute('aria-label',detail);
  $('rxdetail').textContent=state==='error'||detail.includes('pozastaveno')?detail:'';
  const active=state==='live'||state==='connecting';
+ document.querySelector('main').classList.toggle('powered',active);
+ if(!active){preset=null;showPreset()}
  $('listen').dataset.active=String(active);$('listen').setAttribute('aria-label',active?'STOP RX':'START RX');$('listen').setAttribute('aria-pressed',String(active));
 }});
 rx.setVolume(.55);
@@ -47,7 +50,7 @@ function buttonBank(el,items,selected,change){el.replaceChildren();for(const [v,
 function selectBand(i){
  const next=BANDS[clamp(i,0,3)];if(next===band)return;
  document.querySelector('main').style.setProperty('--travel',(140+100*Math.abs(BANDS.indexOf(next)-BANDS.indexOf(band)))+'ms');
- band=next;hz=memory[band.id];render();persist()
+ preset=null;band=next;hz=memory[band.id];render();persist()
 }
 const sel=$('selector');
 buttonBank($('bands'),BANDS.map((b,i)=>[i,b.id+' m']),BANDS.indexOf(band),selectBand);
@@ -82,11 +85,11 @@ function render(){
  for(const x of [dial,$('knob')]){x.setAttribute('aria-valuemin',band.lo);x.setAttribute('aria-valuemax',band.hi);x.setAttribute('aria-valuenow',hz);x.setAttribute('aria-valuetext',format(hz)+' MHz')}
  $('knob').style.setProperty('--angle',((hz-band.lo)/step*4%360)+'deg');for(const [id,f] of [['qrp',band.q],['qrs',band.s]]){
  const btn=$(id);if(btn.dataset.freq!==String(f)){btn.dataset.freq=f;btn.textContent=id.toUpperCase();btn.setAttribute('aria-label',id.toUpperCase()+' '+f/1000+' kHz')}
- btn.setAttribute('aria-pressed',String(hz===f));
- }rx.retune(hz,bw);
+
+ }showPreset();rx.retune(hz,bw);
 }
-function tune(n){const next=clamp(Math.round(n/step)*step,band.lo,band.hi);if(next===hz)return;hz=next;memory[band.id]=hz;render();persist()}
-$('minus').onclick=()=>tune(hz-step);$('plus').onclick=()=>tune(hz+step);$('qrp').onclick=()=>tune(band.q);$('qrs').onclick=()=>tune(band.s);
+function tune(n,id=null){const next=clamp(Math.round(n/step)*step,band.lo,band.hi);if(next===hz&&!id)return;preset=id;if(next===hz){showPreset();return}hz=next;memory[band.id]=hz;render();persist()}
+$('minus').onclick=()=>tune(hz-step);$('plus').onclick=()=>tune(hz+step);$('qrp').onclick=()=>tune(band.q,'qrp');$('qrs').onclick=()=>tune(band.s,'qrs');
 function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
 for(const el of [$('dial'),$('knob')]){el.addEventListener('keydown',key);el.addEventListener('wheel',e=>{e.preventDefault();tune(hz+(e.deltaY>0?-step:step))},{passive:false})}
 for(const id of ['dial','knob'])bindTuning($(id),id==='knob',()=>({hz,step,band}),tune);
