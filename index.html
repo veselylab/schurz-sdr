@@ -9,7 +9,7 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
   history.replaceState(history.state, '', location.pathname.slice(0, -1) + location.search + location.hash);
 }
 </script>
-<link rel="stylesheet" href="panel.css?v=16"></head>
+<link rel="stylesheet" href="panel.css?v=17"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ</h1><div>CW SDR</div></header>
@@ -20,12 +20,16 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
 <div class="bank"><label>FILTER</label><div id="filters"></div></div>
 <section class="controls">
 <div><div id="knob" tabindex="0" role="slider" aria-label="Hlavní ladění"><div class="rim" aria-hidden="true"><div class="face"><i></i></div></div></div>
-<div class="fine"><button id="minus" aria-label="Snížit o 1 Hz">−</button><b>VFO</b><button id="plus" aria-label="Zvýšit o 1 Hz">+</button></div></div>
-<div><div id="selector"><div class="slot"></div><div id="bands" aria-hidden="true"></div><div class="lever"><i id="handle" role="slider" tabindex="0" aria-label="Pásmo" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="3"></i></div></div><div class="fine"><b>BAND</b></div></div>
+<b class="control-label">VFO</b></div>
+<div><div id="selector"><div class="slot"></div><div id="bands" aria-hidden="true"></div><div class="lever"><i id="handle" role="slider" tabindex="0" aria-label="Pásmo" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="3"></i></div></div><b class="control-label">BAND</b></div>
 </section>
-<section class="low"><button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i><b aria-hidden="true"></b></i><span>OFF</span></button><div class="audio">
-<div class="presets"><button id="qrp" disabled></button><button id="qrs" disabled></button></div>
-</div></section>
+<section class="low">
+  <button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i><b aria-hidden="true"></b></i><span>OFF</span></button>
+  <div class="tuning-presets" role="group" aria-labelledby="preset-title">
+    <div id="preset-title">PRESETS</div>
+    <div class="presets"><button id="qrp" disabled></button><button id="qrs" disabled></button></div>
+  </div>
+</section>
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
 </main>
@@ -210,7 +214,7 @@ function moveShaft(turns,id=null,motor=false){
  hz=next;
  updateReading();rx.retune(hz,bw)
 }
-$('minus').onclick=()=>tune(hz-step);$('plus').onclick=()=>tune(hz+step);$('qrp').onclick=()=>recall('qrp',band.q);$('qrs').onclick=()=>recall('qrs',band.s);
+$('qrp').onclick=()=>recall('qrp',band.q);$('qrs').onclick=()=>recall('qrs',band.s);
 function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
 $('knob').addEventListener('keydown',key);
 $('knob').addEventListener('wheel',e=>{e.preventDefault();tune(hz+(e.deltaY>0?-step:step))},{passive:false})
