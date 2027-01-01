@@ -18,7 +18,7 @@ function showPreset(){
 }
 const rx=new KiwiReceiver({onState:(state,detail)=>{
  const status=$('rxdetail');
- const notice=state==='error'||detail==='Obnovuji příjem…'||detail.includes('pozastaveno');
+ const notice=state==='error'||detail.startsWith('Obnovuji příjem')||detail.includes('pozastaveno');
  status.classList.toggle('speech',!notice);
  status.textContent=detail;
  const active=state==='live'||state==='connecting';

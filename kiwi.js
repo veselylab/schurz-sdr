@@ -4,24 +4,32 @@
  */
 (() => {
 'use strict';
-const RX_ORIGIN='https://kiwi.770net.de:8073';
+const RECEIVERS=[
+  {origin:'wss://kiwi.770net.de:8073',name:'DL0HC',country:'Německo'},
+  {origin:'wss://kiwisdr.dl0hgn.ipv64.net',name:'DL0HGN/DQ1V',country:'Německo'},
+  {origin:'wss://altstetten01.kiwisdr.ch',name:'HB9HEH',country:'Švýcarsko'}
+];
+// Test links select a starting slot only. They never supply a host or power up.
+const requested=window.location?new URLSearchParams(window.location.search).get('rx'):null;
+const FIRST_RX=requested==='2'?1:requested==='3'?2:0;
+const TRY_NEXT=new Set(['too_busy','down','exclusive_use','monitor','no_api','wb_only']);
 const CW_PITCH=750;
 // Kiwi can send a refusal before an empty WebSocket close frame. The
 // receiver's decision always wins over transport-level recovery.
 const TERMINAL_MESSAGES=new Map([
-  ['too_busy','DL0HC nemá volný kanál pro SCHURZ. Zkus to později.'],
-  ['exclusive_use','DL0HC je vyhrazený pro jiný provoz.'],
-  ['monitor','DL0HC teď nemá volný kanál pro příjem.'],
-  ['down','DL0HC je momentálně mimo provoz.'],
-  ['inactivity_timeout','DL0HC ukončil příjem kvůli nečinnosti.'],
-  ['ip_limit','Byl vyčerpán časový limit příjmu na DL0HC.'],
-  ['kick_by_admin','Správce DL0HC ukončil příjem.'],
-  ['no_api','DL0HC nepovolil externí přístup.'],
-  ['wb_only','DL0HC teď nepodporuje příjem CW.'],
-  ['password_timeout','Vypršel čas pro přihlášení k DL0HC.'],
-  ['redirect','DL0HC požaduje přesměrování na jiný přijímač.'],
-  ['camp_disconnect','DL0HC ukončil sdílený příjem.'],
-  ['no_reopen_retry','DL0HC ukončil spojení. Zkus to později.']
+  ['too_busy','{rx} nemá volný kanál pro SCHURZ. Zkus to později.'],
+  ['exclusive_use','{rx} je vyhrazený pro jiný provoz.'],
+  ['monitor','{rx} teď nemá volný kanál pro příjem.'],
+  ['down','{rx} je momentálně mimo provoz.'],
+  ['inactivity_timeout','{rx} ukončil příjem kvůli nečinnosti.'],
+  ['ip_limit','Byl vyčerpán časový limit příjmu na {rx}.'],
+  ['kick_by_admin','Správce {rx} ukončil příjem.'],
+  ['no_api','{rx} nepovolil externí přístup.'],
+  ['wb_only','{rx} teď nepodporuje příjem CW.'],
+  ['password_timeout','Vypršel čas pro přihlášení k {rx}.'],
+  ['redirect','{rx} požaduje přesměrování na jiný přijímač.'],
+  ['camp_disconnect','{rx} ukončil sdílený příjem.'],
+  ['no_reopen_retry','{rx} ukončil spojení. Zkus to později.']
 ]);
 function tuneCommand(hz,width) {
   // The UI displays the received carrier (RF passband center). Kiwi's native
@@ -73,12 +81,14 @@ class KiwiReceiver {
   constructor(callbacks={}) {
     this.onState=callbacks.onState||(()=>{});
     this.onMeter=callbacks.onMeter||(()=>{});
+    this.receiverIndex=FIRST_RX;
     this.state='idle'; this.ws=null;this.ctx=null;this.gain=null;this.sources=new Set();
     this.playbackSession=null;
     this.playbackUsers=new Set();
     this.hz=14060000; this.width=250; this.volume=.55;this.rate=0;this.nextFrame=0;this.resample=null;
     this.keepalive=null;this.watchdog=null;this.retuneTimer=null;this.lastFrame=0;this.startAt=0;this.ignoreUntil=0;this.configured=false;this.lastTuneAt=0;this.lastMeterAt=0;
   }
+  get receiver(){return RECEIVERS[this.receiverIndex];}
   emit(state,detail=''){this.state=state;this.onState(state,detail);}
   send(command){if(this.ws?.readyState===WebSocket.OPEN)this.ws.send(command);}
   // Controls and RF use independent contexts but share one iOS audio session.
@@ -107,7 +117,8 @@ class KiwiReceiver {
   }
   async start(hz,width) {
     if(this.state==='connecting'||this.state==='live')return;
-    this.hz=hz;this.width=width;this.emit('connecting','Otevírám audio kanál…');
+    this.receiverIndex=FIRST_RX;
+    this.hz=hz;this.width=width;this.emit('connecting','Otevírám audio kanál · '+this.receiver.name+'…');
     let context=null;
     try {
       // Create/resume synchronously from the user's tap for iOS autoplay restrictions.
@@ -126,15 +137,29 @@ class KiwiReceiver {
     const ctx=this.ctx;
     if(ctx&&(ctx.state==='suspended'||ctx.state==='interrupted'))ctx.resume().catch(()=>{});
   }
+  nextReceiver(reason){
+    if(!this.ctx)return;
+    if(this.receiverIndex+1>=RECEIVERS.length){
+      this.stop('error','Žádný z vybraných přijímačů není dostupný. '+reason);
+      return;
+    }
+    // Move forward only. OFF/new ON is the only way back to the first site.
+    this.disconnect();
+    this.receiverIndex++;
+    this.retried=false;
+    const {name,country}=this.receiver;
+    this.emit('connecting','Připojuji '+name+' · '+country+'…');
+    this.connect();
+  }
   recover(reason){
     // One retry per interruption, including a close before the first sample.
     // Keep the tap-authorized audio context and the latest tuning across it.
     const ctx=this.ctx;
     if(!ctx||!this.ws)return;
-    if(this.retried){this.stop('error',reason);return;}
+    if(this.retried){this.nextReceiver(reason);return;}
     this.retried=true;
     this.disconnect();
-    this.emit('connecting','Obnovuji příjem…');
+    this.emit('connecting','Obnovuji příjem · '+this.receiver.name+'…');
     const deadline=Date.now()+30000;
     const retry=()=>{
       this.retryTimer=null;
@@ -146,7 +171,7 @@ class KiwiReceiver {
         return;
       }
       this.resumeAudio();
-      try{this.connect()}catch{this.stop('error',reason)}
+      this.connect();
     };
     this.retryTimer=setTimeout(retry,1500);
   }
@@ -154,22 +179,25 @@ class KiwiReceiver {
       this.pausedAt=0;
       this.nextFrame=0;this.resample=null;this.rate=0;this.configured=false;this.lastFrame=0;this.startAt=Date.now();this.ignoreUntil=0;this.lastTuneAt=0;this.lastMeterAt=0;
       // Use native external API path; do not identify as the Kiwi web frontend.
-      const ws=new WebSocket(RX_ORIGIN.replace('https:','wss:')+'/'+Math.floor(Date.now()/1000)+'/SND');
+      const {origin,name}=this.receiver;
+      let ws;
+      try{ws=new WebSocket(origin+'/'+Math.floor(Date.now()/1000)+'/SND');}
+      catch{this.nextReceiver('Spojení s '+name+' se nepodařilo otevřít.');return;}
       this.ws=ws;ws.binaryType='arraybuffer';
       ws.onopen=()=>{
         if(this.ws!==ws)return;
         // A slow socket handshake must not use up the first-audio timeout.
         this.startAt=Date.now();
         this.send('SET auth t=kiwi p=');
-        if(!this.retried)this.emit('connecting','Připojeno k DL0HC, čekám na zvuk…');
+        if(!this.retried)this.emit('connecting','Připojeno k '+name+', čekám na zvuk…');
       };
       ws.onmessage=e=>{if(this.ws===ws)this.receive(e.data);};
-      ws.onerror=()=>{if(this.ws===ws)this.recover('Spojení s DL0HC se nezdařilo. Zkontroluj síť nebo to zkus později.');};
+      ws.onerror=()=>{if(this.ws===ws)this.recover('Spojení s '+name+' se nezdařilo. Zkontroluj síť nebo to zkus později.');};
       ws.onclose=e=>{if(this.ws!==ws)return;
         // 1005 means the close frame carried no status, even when wasClean is true.
         if([1005,1006,1011,1012,1013].includes(e.code)){
-          this.recover('Spojení s DL0HC se přerušilo. Zkus přijímač znovu zapnout.');
-        }else this.stop('error','Přijímač ukončil spojení ('+e.code+').');
+          this.recover('Spojení s '+name+' se přerušilo. Zkus přijímač znovu zapnout.');
+        }else this.stop('error',name+' ukončil spojení ('+e.code+').');
       };
       this.keepalive=setInterval(()=>this.send('SET keepalive'),1000);
       this.watchdog=setInterval(()=>{
@@ -183,20 +211,28 @@ class KiwiReceiver {
         if(this.pausedAt){this.pausedAt=0;this.startAt=now;if(this.lastFrame)this.lastFrame=now;}
         if(!this.lastFrame&&now-this.startAt>=12000){
           this.recover(ws.readyState===WebSocket.OPEN
-            ?'Z DL0HC nepřišel zvuk. Zkus přijímač zapnout později.'
-            :'Spojení s DL0HC se nepodařilo navázat. Zkus to později.');
+            ?'Z '+name+' nepřišel zvuk. Zkus přijímač zapnout později.'
+            :'Spojení s '+name+' se nepodařilo navázat. Zkus to později.');
           return;
         }
-        if(this.lastFrame&&now-this.lastFrame>8000)this.recover('Příjem z DL0HC se přerušil. Zkus to později.');
+        if(this.lastFrame&&now-this.lastFrame>8000)this.recover('Příjem z '+name+' se přerušil. Zkus to později.');
       },1000);
   }
   receive(packet) {
     const fields=messageFields(packet);
     if(fields.length){
+      // An explicit session limit wins even if a packet also reports busy.
+      const terminal=fields.map(f=>f.split('=',1)[0]).filter(k=>TERMINAL_MESSAGES.has(k));
+      if(terminal.length){
+        const key=terminal.find(k=>!TRY_NEXT.has(k))||terminal[0];
+        const reason=TERMINAL_MESSAGES.get(key).replace('{rx}',this.receiver.name);
+        if(TRY_NEXT.has(key))this.nextReceiver(reason);
+        else this.stop('error',reason);
+        return;
+      }
       for(const field of fields){
         const i=field.indexOf('='), key=i<0?field:field.slice(0,i),val=i<0?'':field.slice(i+1);
-        if(TERMINAL_MESSAGES.has(key)){this.stop('error',TERMINAL_MESSAGES.get(key));return;}
-        if(key==='badp'&&val!=='0'){this.stop('error','Přijímač nepovolil externí přístup (kód '+val+').');return;}
+        if(key==='badp'&&val!=='0'){this.stop('error',this.receiver.name+' nepovolil externí přístup (kód '+val+').');return;}
         if(key==='audio_rate'&&Number(val)>0)this.send('SET AR OK in='+Math.round(Number(val))+' out='+Math.round(this.ctx?.sampleRate||44100));
         if(key==='sample_rate'){
           const rate=Number(val);if(!Number.isFinite(rate)||rate<8000||rate>96000)continue;
@@ -216,7 +252,7 @@ class KiwiReceiver {
             this.ignoreUntil=Date.now()+150;
           }
         }
-        if(key==='freq_offset'&&Number(val)!==0){this.stop('error','Přijímač má nepodporovaný frekvenční offset.');return;}
+        if(key==='freq_offset'&&Number(val)!==0){this.stop('error',this.receiver.name+' má nepodporovaný frekvenční offset.');return;}
       }
       return;
     }
@@ -241,7 +277,7 @@ class KiwiReceiver {
     src.onended=()=>{this.sources.delete(src);try{src.disconnect()}catch{}};
     src.start(this.nextFrame/rate);this.nextFrame+=samples.length;
     if(Date.now()-this.lastMeterAt>=150){this.lastMeterAt=Date.now();this.onMeter(a.rssi);}
-    if(this.state!=='live')this.emit('live','Živý příjem · DL0HC · Německo');
+    if(this.state!=='live')this.emit('live','Živý příjem · '+this.receiver.name+' · '+this.receiver.country);
   }
   retune(hz,width) {
     if(hz===this.hz&&width===this.width)return;
