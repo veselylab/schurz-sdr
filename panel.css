@@ -11,10 +11,10 @@ body {
   inset:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0);
   -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
 }
-/* Blender render coordinates, in a single uniformly scaled 390 x 784 plane. */
+/* Blender render coordinates, in a single uniformly scaled 390 x 796 plane. */
 #rig {
   position:absolute; left:50%; top:50%; width:390px; height:796px;
-  transform:translate(-50%,-50%) scale(var(--scale,1));
+  transform:translate(-50%,-50%) rotate(var(--turn,0deg)) scale(var(--scale,1));
   visibility:hidden;
 }
 #rig.ready { visibility:visible }

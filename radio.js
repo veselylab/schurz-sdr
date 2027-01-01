@@ -57,12 +57,12 @@ handle.addEventListener('pointerdown',e=>{
  e.preventDefault();
  stopDrive();
  handle.setPointerCapture(e.pointerId);
- const pitch=LP*rig.getBoundingClientRect().width/390;
+ const pitch=LP*panelScale;
  moveMask(lp,0);
- held={id:e.pointerId,y:e.clientY,start:BANDS.indexOf(band),from:lp,pitch};
+ held={id:e.pointerId,y:panelAxes(e.clientX,e.clientY).y,start:BANDS.indexOf(band),from:lp,pitch};
 });
 function sliderPosition(e){
- return clamp(held.from+(e.clientY-held.y)/held.pitch,0,3)
+ return clamp(held.from+(panelAxes(e.clientX,e.clientY).y-held.y)/held.pitch,0,3)
 }
 handle.addEventListener('pointermove',e=>{
  if(held?.id===e.pointerId)moveMask(sliderPosition(e),0)
@@ -161,7 +161,14 @@ function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;els
 $('knob').addEventListener('keydown',key);
 $('knob').addEventListener('wheel',e=>{e.preventDefault();tune(hz+(e.deltaY>0?-step:step))},{passive:false})
 const tuningState=()=>({position,band});
-bindTuning($('knob'),tuningState,moveShaft);
+const cancelVfoDrag=bindTuning($('knob'),tuningState,moveShaft,panelAxes);
+function cancelPanelDrag(){
+  cancelVfoDrag();
+  if(held){
+    held=null;
+    moveMask(BANDS.indexOf(band),0);
+  }
+}
 
 setupPanel();
 showFilter();

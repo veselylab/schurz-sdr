@@ -48,6 +48,44 @@ function load(name,container){
   return image;
 }
 function ok(image){return image.complete&&image.naturalWidth>0}
+// Request an upright home-screen app on phones. Browser tabs may only allow
+// a lock in fullscreen, so keep the panel aligned to the handset either way.
+const phone=Math.min(screen.width,screen.height)<600 &&
+  (navigator.maxTouchPoints>0||matchMedia('(pointer: coarse)').matches);
+let panelAngle=0,panelScale=1,lockPending=false;
+async function requestPortrait(){
+  const orientation=screen.orientation;
+  if(!phone||!orientation?.lock||lockPending||document.hidden)return;
+  lockPending=true;
+  try{
+    await orientation.lock('portrait-primary');
+  }catch{
+    // Do not request fullscreen or interrupt the audio gesture for a lock.
+  }finally{
+    lockPending=false;
+    fit();
+  }
+}
+function portraitTurn(width,height,orientation,legacyAngle){
+  if(width<=height)return 0;
+  // Screen angles count counterclockwise, CSS angles clockwise.
+  for(const angle of [orientation?.angle,legacyAngle]){
+    if(angle===90)return -90;
+    if(angle===270||angle===-90)return 90;
+  }
+  if(orientation?.type==='landscape-secondary')return 90;
+  if(orientation?.type==='landscape-primary')return -90;
+  // A shorter viewport (e.g. a keyboard) isn't necessarily a rotated phone.
+  if(orientation?.type?.startsWith('portrait')||legacyAngle===0)return 0;
+  return -90;
+}
+// Unrotate screen-space drag vectors. Do not change their length or the
+// mechanical tuning ratio. Translation cancels when taking differences.
+function panelAxes(x,y){
+  if(panelAngle===-90)return {x:-y,y:x};
+  if(panelAngle===90)return {x:y,y:-x};
+  return {x,y};
+}
 function setupPanel(){
   for(const event of ['load','error'])$('face').addEventListener(event,scheduleDraw);
   lamps=keys.map((key,i)=>{
@@ -64,10 +102,24 @@ function setupPanel(){
   fit();
   document.fonts?.load('20px Dial').then(scheduleDraw,()=>{});
   window.addEventListener('resize',fit);
+  if(phone){
+    screen.orientation?.addEventListener?.('change',fit);
+    window.addEventListener('orientationchange',fit);
+    window.addEventListener('pageshow',requestPortrait);
+    document.addEventListener('fullscreenchange',requestPortrait);
+    rig.addEventListener('pointerup',requestPortrait,{once:true,passive:true});
+  }
   if('ResizeObserver' in window)new ResizeObserver(fit).observe(document.body);
 }
 function fit(){
-  const s=Math.min(document.body.clientWidth/390,document.body.clientHeight/rig.offsetHeight,1.35);
+  const w=document.body.clientWidth,h=document.body.clientHeight;
+  if(!w||!h)return;
+  const angle=phone?portraitTurn(w,h,screen.orientation,window.orientation):0;
+  const s=Math.min((angle?h:w)/rig.offsetWidth,(angle?w:h)/rig.offsetHeight,1.35);
+  if(angle!==panelAngle)cancelPanelDrag();
+  panelAngle=angle;
+  panelScale=s;
+  rig.style.setProperty('--turn',angle+'deg');
   rig.style.setProperty('--scale',s);
   const ratio=Math.min(4,Math.max(2,s*(devicePixelRatio||1)));
   for(const [canvas,w,h] of [[win,WIN.w,WIN.h],[knob,252,252]]){

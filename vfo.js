@@ -4,13 +4,13 @@ const TRAVEL=70;
 function turnsAt(b,hz){return (hz-b.lo)*TRAVEL/(b.hi-b.lo)}
 function offsetHz(b,turns){return turns*(b.hi-b.lo)/TRAVEL}
 function carrierAt(b,turns){return b.lo+Math.round(offsetHz(b,turns))}
-function bindTuning(el,read,change) {
+function bindTuning(el,read,change,axes=(x,y)=>({x,y})) {
  let drag=null;
  el.addEventListener('pointerdown',e=>{
    if(drag||e.button!==0||e.isPrimary===false)return;
    e.preventDefault();
    const r=el.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
-   const x=e.clientX-cx,y=e.clientY-cy;
+   const {x,y}=axes(e.clientX-cx,e.clientY-cy);
    el.setPointerCapture(e.pointerId);
    drag={id:e.pointerId,x,y,cx,cy,w:r.width||el.clientWidth,edge:Math.hypot(x,y)>r.width*.23,axis:null,band:read().band};
  });
@@ -18,7 +18,7 @@ function bindTuning(el,read,change) {
    const d=drag;
    if(!d||d.id!==e.pointerId)return;
    if(d.band!==read().band){drag=null;return}
-   const x=e.clientX-d.cx,y=e.clientY-d.cy;
+   const {x,y}=axes(e.clientX-d.cx,e.clientY-d.cy);
    let delta;
    if(d.edge){
      if(Math.min(Math.hypot(x,y),Math.hypot(d.x,d.y))<d.w*.12){d.x=x;d.y=y;return}
@@ -39,4 +39,5 @@ function bindTuning(el,read,change) {
    else move(e);
  });
  for(const type of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null});
+ return ()=>{drag=null};
 }
