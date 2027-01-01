@@ -6,6 +6,23 @@
 'use strict';
 const RX_ORIGIN='https://kiwi.770net.de:8073';
 const CW_PITCH=750;
+// Kiwi can send a refusal before an empty WebSocket close frame. The
+// receiver's decision always wins over transport-level recovery.
+const TERMINAL_MESSAGES=new Map([
+  ['too_busy','DL0HC nemá volný kanál pro SCHURZ. Zkus to později.'],
+  ['exclusive_use','DL0HC je vyhrazený pro jiný provoz.'],
+  ['monitor','DL0HC teď nemá volný kanál pro příjem.'],
+  ['down','DL0HC je momentálně mimo provoz.'],
+  ['inactivity_timeout','DL0HC ukončil příjem kvůli nečinnosti.'],
+  ['ip_limit','Byl vyčerpán časový limit příjmu na DL0HC.'],
+  ['kick_by_admin','Správce DL0HC ukončil příjem.'],
+  ['no_api','DL0HC nepovolil externí přístup.'],
+  ['wb_only','DL0HC teď nepodporuje příjem CW.'],
+  ['password_timeout','Vypršel čas pro přihlášení k DL0HC.'],
+  ['redirect','DL0HC požaduje přesměrování na jiný přijímač.'],
+  ['camp_disconnect','DL0HC ukončil sdílený příjem.'],
+  ['no_reopen_retry','DL0HC ukončil spojení. Zkus to později.']
+]);
 function tuneCommand(hz,width) {
   // The UI displays the received carrier (RF passband center). Kiwi's native
   // frequency command expects the BFO/zero-beat reference, offset by CW pitch.
@@ -87,15 +104,28 @@ class KiwiReceiver {
     if(ctx&&(ctx.state==='suspended'||ctx.state==='interrupted'))ctx.resume().catch(()=>{});
   }
   recover(reason){
-    if(this.state!=='live'||this.retried||!this.ctx){this.stop('error',reason);return;}
+    // One retry per interruption, including a close before the first sample.
+    // Keep the tap-authorized audio context and the latest tuning across it.
+    const ctx=this.ctx;
+    if(!ctx||!this.ws)return;
+    if(this.retried){this.stop('error',reason);return;}
     this.retried=true;
     this.disconnect();
     this.emit('connecting','Obnovuji příjem…');
-    this.retryTimer=setTimeout(()=>{
+    const deadline=Date.now()+30000;
+    const retry=()=>{
       this.retryTimer=null;
-      if(this.state!=='connecting'||!this.ctx)return;
+      if(this.state!=='connecting'||this.ctx!==ctx||this.ws)return;
+      if(window.navigator?.onLine===false){
+        const remaining=deadline-Date.now();
+        if(remaining<=0){this.stop('error','Chybí připojení k síti. Po návratu signálu přijímač znovu zapni.');return;}
+        this.retryTimer=setTimeout(retry,Math.min(1000,remaining));
+        return;
+      }
+      this.resumeAudio();
       try{this.connect()}catch{this.stop('error',reason)}
-    },1500);
+    };
+    this.retryTimer=setTimeout(retry,1500);
   }
   connect(){
       this.pausedAt=0;
@@ -103,13 +133,19 @@ class KiwiReceiver {
       // Use native external API path; do not identify as the Kiwi web frontend.
       const ws=new WebSocket(RX_ORIGIN.replace('https:','wss:')+'/'+Math.floor(Date.now()/1000)+'/SND');
       this.ws=ws;ws.binaryType='arraybuffer';
-      ws.onopen=()=>{if(this.ws===ws){this.send('SET auth t=kiwi p=');this.emit('connecting','Připojeno k DL0HC, čekám na PCM…');}};
+      ws.onopen=()=>{
+        if(this.ws!==ws)return;
+        this.send('SET auth t=kiwi p=');
+        if(!this.retried)this.emit('connecting','Připojeno k DL0HC, čekám na zvuk…');
+      };
       ws.onmessage=e=>{if(this.ws===ws)this.receive(e.data);};
-      ws.onerror=()=>{if(this.ws===ws)this.recover('Spojení WSS se nezdařilo. Zkontroluj síť nebo zkus později.');};
+      ws.onerror=()=>{if(this.ws===ws)this.recover('Spojení s DL0HC se nezdařilo. Zkontroluj síť nebo to zkus později.');};
       ws.onclose=e=>{if(this.ws!==ws)return;
-        const reason='Přijímač ukončil spojení ('+e.code+').';
-        if([1006,1011,1012,1013].includes(e.code))this.recover(reason);
-        else this.stop('error',reason);};
+        // 1005 means the close frame carried no status, even when wasClean is true.
+        if([1005,1006,1011,1012,1013].includes(e.code)){
+          this.recover('Spojení s DL0HC se přerušilo. Zkus přijímač znovu zapnout.');
+        }else this.stop('error','Přijímač ukončil spojení ('+e.code+').');
+      };
       this.keepalive=setInterval(()=>this.send('SET keepalive'),1000);
       this.watchdog=setInterval(()=>{
         const now=Date.now();
@@ -129,9 +165,7 @@ class KiwiReceiver {
     if(fields.length){
       for(const field of fields){
         const i=field.indexOf('='), key=i<0?field:field.slice(0,i),val=i<0?'':field.slice(i+1);
-        if(['too_busy','down','redirect','inactivity_timeout','kick_by_admin','ip_limit','no_api','camp_disconnect'].includes(key)){
-          this.stop('error',key==='too_busy'?'DL0HC je obsazený. Uvolni kanál a zkus později.':'Přijímač spojení odmítl nebo ukončil: '+key+'.');return;
-        }
+        if(TERMINAL_MESSAGES.has(key)){this.stop('error',TERMINAL_MESSAGES.get(key));return;}
         if(key==='badp'&&val!=='0'){this.stop('error','Přijímač nepovolil externí přístup (kód '+val+').');return;}
         if(key==='audio_rate'&&Number(val)>0)this.send('SET AR OK in='+Math.round(Number(val))+' out='+Math.round(this.ctx?.sampleRate||44100));
         if(key==='sample_rate'){
@@ -161,7 +195,8 @@ class KiwiReceiver {
     const ctx=this.ctx;if(ctx.state!=='running')return;
     const now=ctx.currentTime;
     this.lastFrame=Date.now();
-    if(this.lastFrame-this.startAt>30000)this.retried=false;
+    if(this.state!=='live')this.liveSince=this.lastFrame;
+    if(this.lastFrame-this.liveSince>=30000)this.retried=false;
     // Bound latency: clear accumulated buffers rather than playing stale radio audio.
     // Keep already scheduled samples across ordinary tuning changes.
     // 220 ms initial jitter cushion absorbs short receiver/network pauses.
