@@ -252,7 +252,7 @@ class KiwiReceiver {
             this.lastTuneAt=Date.now();
             this.send('SET agc=1 hang=0 thresh=-100 slope=6 decay=1000 manGain=50');
             this.send('SET compression=0');
-            this.send('SET ident_user=Heritage-CW');
+            this.send('SET ident_user=SCHURZ-OK1JDV');
             this.send('SET keepalive');
             // Discard the receiver's stale audio frames left from its previous channel.
             this.ignoreUntil=Date.now()+150;
