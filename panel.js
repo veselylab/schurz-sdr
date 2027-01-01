@@ -87,7 +87,8 @@ function panelAxes(x,y){
   return {x,y};
 }
 function setupPanel(){
-  for(const event of ['load','error'])$('face').addEventListener(event,scheduleDraw);
+  for(const id of ['face','bandplate'])
+    for(const event of ['load','error'])$(id).addEventListener(event,scheduleDraw);
   lamps=keys.map((key,i)=>{
     const lamp=load('lamp'+i,$('lamps'));
     lamp.style.top=(i*LP)+'px';
@@ -196,6 +197,6 @@ function draw(now){
   lamps.forEach((lamp,i)=>lamp.classList.toggle('lit',Math.abs(lp-i)<.16));
   drawWin();
   drawKnob();
-  if($('face').complete)rig.classList.add('ready');
+  if($('face').complete&&$('bandplate').complete)rig.classList.add('ready');
   if(mask||glow!==target||drive)scheduleDraw();
 }
