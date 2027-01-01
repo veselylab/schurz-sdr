@@ -51,9 +51,13 @@ footer span{font:600 13px Arial;padding:7px 28px}footer span:after,footer span:b
 
 body{padding:4px 6px;min-height:100svh}
 main{padding-block:13px 12px}
-h1{font-size:min(7.7cqw,3.55svh);margin:0 0 3px}
-header div{font-size:min(4cqw,1.9svh)}
-header{margin-bottom:11px}
+h1{font-size:min(7.7cqw,3.55svh);margin:0}
+header div,.panel-divider{font-size:min(4cqw,1.9svh)}
+header div{text-indent:.26em;white-space:nowrap}
+header{
+ display:flex;align-items:baseline;justify-content:center;
+ gap:clamp(11px,3.8cqw,18px);margin-bottom:11px
+}
 #dial{height:clamp(182px,29svh,260px)}
 .units{margin-bottom:8px;line-height:16px;font-size:11px}
 .bank{margin:0}
@@ -61,30 +65,51 @@ header{margin-bottom:11px}
 
 .lever i{max-width:13cqw}
 
-.low{margin-top:12px;align-items:start}
-.presets{margin:10px 0 0;min-width:0}
+/* Reuse the former subtitle line for the space around the engraved rule. */
+.panel-divider{
+ display:block;margin:0;padding:0;border:0;height:30px;height:calc(1lh + 15px);
+ background:linear-gradient(#958770a8 0 50%,#000b 50% 100%) center / 100% 2px no-repeat
+}
+.low{--key-gap:12px;align-items:start}
+.power,.tuning-presets{display:grid;grid-template-rows:15px auto;row-gap:var(--key-gap);min-width:0}
+.presets{margin:0;min-width:0}
 .presets button{min-width:0;font-size:clamp(13px,4cqw,17px)}
-#listen{gap:5px;width:54px;justify-self:center;padding:0}
-#listen span{font:600 11px/15px Arial,sans-serif;text-indent:.1em}
+/* Equal outer tracks keep the switch on the PWR axis, independent of the labels. */
+.power{grid-template-columns:minmax(0,1fr)}
+#listen{
+ grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);grid-template-rows:1fr 1fr;
+ gap:0 clamp(4px,1.6cqw,8px);align-items:center;
+ min-width:0;width:100%;min-height:44px;padding:0;white-space:nowrap
+}
+#listen i{grid-column:2;grid-row:1 / 3;width:min(11.5cqw,39px);height:min(11.5cqw,39px)}
+#listen span{
+ grid-column:1;justify-self:end;align-self:start;letter-spacing:.06em;
+ font:600 clamp(10px,3.25cqw,11px)/12px Arial,sans-serif;text-shadow:0 2px 2px #000
+}
+#listen span:last-child{align-self:end}
 #rxdetail:empty{display:none}
-footer{margin-top:6px}
+footer{margin-top:14px}
 footer span{padding:6px 24px;font-size:clamp(10px,3.3cqw,13px)}
 footer span:before,footer span:after{top:calc(50% - 4px)}
 aside,aside a{margin-top:5px;font-size:11px}
 @media(max-height:842px),(min-width:410px) and (max-height:925px){
  main{padding-block:8px}
  header{margin-bottom:7px}
- .low{margin-top:9px}
- footer{margin-top:3px}
+ .panel-divider{height:calc(1lh + 12px)}
+ footer{margin-top:11px}
 }
 @media(max-height:800px){
  body{padding-block:1px}
- #listen{gap:4px}
+ .low{--key-gap:11px}
+ footer{margin-top:10px}
  .units{margin-bottom:6px}
 }
 @media(max-height:680px){
  .bank button{min-height:38px}
- #listen i{width:34px;height:34px}
+ #listen i{width:min(11.5cqw,34px);height:min(11.5cqw,34px)}
+ .panel-divider{height:calc(1lh + 10px)}
+ .low{--key-gap:9px}
+ footer{margin-top:9px}
  .number{font-size:min(6.5cqw,17px)}
 }
 
@@ -147,21 +172,15 @@ main.powered :is(.bank,.presets) button:is(:active,[aria-pressed=true]):after{
 #knob *{pointer-events:none}
 #knob:active{cursor:grabbing}
 #knob:focus-visible{outline:2px solid #ffcf77;outline-offset:4px}
-.bank label,.control-label,#preset-title{
+.bank label,.control-label,#power-title,#preset-title{
  font:600 clamp(11px,3.55cqw,13px)/15px Arial,sans-serif;
  letter-spacing:.1em;color:#e4d7b9;text-shadow:0 2px 2px black
 }
 .control-label{display:block;margin-top:12px;text-indent:.1em}
-.controls>div,.tuning-presets{min-width:0}
+.controls>div{min-width:0}
 /* Inset the legend and both keys together without shrinking the touch targets. */
 .tuning-presets{position:relative;right:clamp(8px,3cqw,14px)}
-#preset-title{
- display:flex;align-items:center;justify-content:center;gap:clamp(5px,2.1cqw,8px);
- white-space:nowrap;text-indent:.1em
-}
-#preset-title:before,#preset-title:after{
- content:"";height:1px;flex:1;background:#b4a384;box-shadow:0 1px 1px #000
-}
+#power-title,#preset-title{text-align:center;text-indent:.1em}
 #knob{background:#090806;box-shadow:0 0 0 3px #060504,0 1px 1px 3px #635b4e,0 9px 10px 3px #000c;isolation:isolate}
 .rim{inset:0;transform:rotate(var(--angle));will-change:transform;
  background:repeating-conic-gradient(#100f0c 0deg,#514d45 2deg,#2c2823 5deg,#0d0b09 7deg,#060504 10deg,#100f0c 12deg);
@@ -181,7 +200,6 @@ main.powered :is(.bank,.presets) button:is(:active,[aria-pressed=true]):after{
 @media(max-height:800px){
  .controls,.low{--diameter:min(72cqw,clamp(158px,calc(44svh - 104px),242px))}
  .controls{margin-top:13px}
- .presets{margin-top:9px}
  #dial{height:clamp(162px,calc(44svh - 120px),214px)}
 }
 @media(max-height:618px){
@@ -189,8 +207,8 @@ main.powered :is(.bank,.presets) button:is(:active,[aria-pressed=true]):after{
  .number{font-size:15px}
  .controls,.low{--diameter:min(72cqw,152px)}
  .control-label{margin-top:8px}
- .presets{margin-top:7px}
- #listen{gap:2px}
+ .panel-divider{height:calc(1lh + 7px)}
+ .low{--key-gap:8px}
  footer span{padding-block:4px}
 }
 

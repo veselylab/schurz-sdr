@@ -9,7 +9,7 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
   history.replaceState(history.state, '', location.pathname.slice(0, -1) + location.search + location.hash);
 }
 </script>
-<link rel="stylesheet" href="panel.css?v=17"></head>
+<link rel="stylesheet" href="panel.css?v=18"></head>
 <body><main>
 <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
 <header><h1>SCHURZ</h1><div>CW SDR</div></header>
@@ -23,8 +23,12 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
 <b class="control-label">VFO</b></div>
 <div><div id="selector"><div class="slot"></div><div id="bands" aria-hidden="true"></div><div class="lever"><i id="handle" role="slider" tabindex="0" aria-label="Pásmo" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="3"></i></div></div><b class="control-label">BAND</b></div>
 </section>
+<hr class="panel-divider" aria-hidden="true">
 <section class="low">
-  <button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i><b aria-hidden="true"></b></i><span>OFF</span></button>
+  <div class="power" role="group" aria-labelledby="power-title">
+    <div id="power-title">PWR</div>
+    <button id="listen" aria-pressed="false" aria-label="START RX"><span>ON</span><i><b aria-hidden="true"></b></i><span>OFF</span></button>
+  </div>
   <div class="tuning-presets" role="group" aria-labelledby="preset-title">
     <div id="preset-title">PRESETS</div>
     <div class="presets"><button id="qrp" disabled></button><button id="qrs" disabled></button></div>
@@ -33,7 +37,7 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
 </main>
-<script src="vfo.js?v=16"></script><script src="kiwi.js?v=4"></script>
+<script src="vfo.js?v=16"></script><script src="kiwi.js?v=5"></script>
 <script>
 'use strict';
 const BANDS=[{id:'80',lo:3500000,hi:3570000,q:3560000,s:3555000},{id:'40',lo:7000000,hi:7040000,q:7030000,s:7035000},{id:'30',lo:10100000,hi:10130000,q:10116000,s:10125000},{id:'20',lo:14000000,hi:14070000,q:14060000,s:14055000}];

@@ -34,11 +34,31 @@ class KiwiReceiver {
     this.onState=callbacks.onState||(()=>{});
     this.onMeter=callbacks.onMeter||(()=>{});
     this.state='idle'; this.ws=null;this.ctx=null;this.gain=null;this.sources=new Set();
+    this.playbackSession=null;
     this.hz=14060000; this.width=250; this.volume=.55;this.rate=0;this.nextTime=0;
     this.keepalive=null;this.watchdog=null;this.retuneTimer=null;this.lastFrame=0;this.startAt=0;this.ignoreUntil=0;this.configured=false;this.lastTuneAt=0;this.lastMeterAt=0;
   }
   emit(state,detail=''){this.state=state;this.onState(state,detail);}
   send(command){if(this.ws?.readyState===WebSocket.OPEN)this.ws.send(command);}
+  requestPlayback(){
+    // On iOS, identify the live receiver as media before creating the AudioContext.
+    try {
+      const session=window.navigator?.audioSession;
+      if(!session)return;
+      const previous=session.type;
+      if(previous==='playback'||typeof previous!=='string')return;
+      session.type='playback';
+      this.playbackSession={session,previous};
+    } catch { /* Audio Session is optional. Keep the existing Web Audio path. */ }
+  }
+  releasePlayback(){
+    const saved=this.playbackSession;
+    this.playbackSession=null;
+    if(!saved)return;
+    try {
+      if(saved.session.type==='playback')saved.session.type=saved.previous;
+    } catch { /* A closing page may no longer have an active audio session. */ }
+  }
   async start(hz,width) {
     if(this.state==='connecting'||this.state==='live')return;
     this.hz=hz;this.width=width;this.emit('connecting','Otevírám audio kanál…');
@@ -47,6 +67,7 @@ class KiwiReceiver {
       // Create/resume synchronously from the user's tap for iOS autoplay restrictions.
       const AudioContext=window.AudioContext||window.webkitAudioContext;
       if(!AudioContext)throw new Error('Tento prohlížeč nepodporuje Web Audio.');
+      this.requestPlayback();
       const ctx=new AudioContext();this.ctx=context=ctx;
       this.gain=ctx.createGain();this.gain.gain.value=this.volume;this.gain.connect(ctx.destination);
       await ctx.resume();
@@ -176,6 +197,7 @@ class KiwiReceiver {
   stop(state='idle',detail='Příjem vypnutý.') {
     this.disconnect();
     const ctx=this.ctx;this.ctx=null;this.gain=null;if(ctx)try{ctx.close().catch(()=>{})}catch{}
+    this.releasePlayback();
     this.rate=0;this.configured=false;this.lastFrame=0;this.onMeter(null);this.emit(state,detail);
   }
 }
