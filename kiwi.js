@@ -127,8 +127,14 @@ class KiwiReceiver {
       this.requestPlayback();
       const ctx=new AudioContext();this.ctx=context=ctx;
       this.gain=ctx.createGain();this.gain.gain.value=this.volume;this.gain.connect(ctx.destination);
+      // Some browsers leave resume() pending forever. stop() clears this timer,
+      // and the context check below discards a late result.
+      this.openTimer=setTimeout(()=>{
+        if(this.ctx===ctx)this.stop('error','Zvuk se nepodařilo spustit. Zapni přijímač znovu.');
+      },5000);
       await ctx.resume();
       if(this.ctx!==ctx||this.state!=='connecting'){try{await ctx.close()}catch{}return;}
+      clearTimeout(this.openTimer);this.openTimer=null;
       this.retried=false;
       this.connect();
     } catch(e) {if(this.ctx===context)this.stop('error',e?.message||'Zvuk nelze spustit.');}
@@ -298,6 +304,7 @@ class KiwiReceiver {
   setVolume(value){this.volume=Math.max(0,Math.min(1,Number(value)));if(this.gain&&this.ctx)this.gain.gain.setTargetAtTime(this.volume,this.ctx.currentTime,.015);}
   flush(){for(const src of this.sources){try{src.stop();src.disconnect()}catch{}}this.sources.clear();this.nextFrame=0;this.resample=null;}
   disconnect() {
+    clearTimeout(this.openTimer);this.openTimer=null;
     clearTimeout(this.retryTimer);this.retryTimer=null;this.configured=false;
     clearInterval(this.keepalive);clearInterval(this.watchdog);clearTimeout(this.retuneTimer);this.retuneTimer=null;
     const ws=this.ws;this.ws=null;if(ws){ws.onclose=null;ws.onerror=null;ws.onmessage=null;try{ws.close(1000,'RX stopped')}catch{}}
