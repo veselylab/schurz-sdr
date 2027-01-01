@@ -215,10 +215,14 @@ class KiwiReceiver {
           return;
         }
         if(this.pausedAt){this.pausedAt=0;this.startAt=now;if(this.lastFrame)this.lastFrame=now;}
-        if(!this.lastFrame&&now-this.startAt>=12000){
-          this.recover(ws.readyState===WebSocket.OPEN
+        // A silent site with a backup gets 6 s and no second try. The last site,
+        // or a phone without network, keeps the longer wait and the retry.
+        const skip=this.receiverIndex+1<RECEIVERS.length&&window.navigator?.onLine!==false;
+        if(!this.lastFrame&&now-this.startAt>=(skip?6000:12000)){
+          const reason=ws.readyState===WebSocket.OPEN
             ?'Z '+name+' nepřišel zvuk. Zkus přijímač zapnout později.'
-            :'Spojení s '+name+' se nepodařilo navázat. Zkus to později.');
+            :'Spojení s '+name+' se nepodařilo navázat. Zkus to později.';
+          if(skip)this.nextReceiver(reason);else this.recover(reason);
           return;
         }
         if(this.lastFrame&&now-this.lastFrame>8000)this.recover('Příjem z '+name+' se přerušil. Zkus to později.');
