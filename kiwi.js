@@ -46,6 +46,29 @@ function messageFields(packet) {
   if(b[0]!==77||b[1]!==83||b[2]!==71)return [];
   return new TextDecoder().decode(b.subarray(4)).split(/\s+/);
 }
+// Four-point cubic interpolation. Keep two samples of lookahead across PCM
+// packets instead of extrapolating at the last sample of every packet.
+function makeResampler(outputRate) {
+  let a,b,c,phase=0;
+  return function resample(input,inputRate) {
+    const out=new Float32Array(Math.ceil(input.length*outputRate/inputRate)+1);
+    let n=0;
+    for(const d of input){
+      if(b===undefined){b=d;continue;}
+      if(c===undefined){c=d;a=2*b-c;continue;}
+      // One input interval spans outputRate units. Advance by the actual
+      // receiver rate for each output sample, carrying the fractional phase.
+      while(phase<outputRate){
+        const t=phase/outputRate;
+        out[n++]=b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
+        phase+=inputRate;
+      }
+      phase-=outputRate;
+      a=b;b=c;c=d;
+    }
+    return out.subarray(0,n);
+  };
+}
 class KiwiReceiver {
   constructor(callbacks={}) {
     this.onState=callbacks.onState||(()=>{});
@@ -53,7 +76,7 @@ class KiwiReceiver {
     this.state='idle'; this.ws=null;this.ctx=null;this.gain=null;this.sources=new Set();
     this.playbackSession=null;
     this.playbackUsers=new Set();
-    this.hz=14060000; this.width=250; this.volume=.55;this.rate=0;this.nextTime=0;
+    this.hz=14060000; this.width=250; this.volume=.55;this.rate=0;this.nextFrame=0;this.resample=null;
     this.keepalive=null;this.watchdog=null;this.retuneTimer=null;this.lastFrame=0;this.startAt=0;this.ignoreUntil=0;this.configured=false;this.lastTuneAt=0;this.lastMeterAt=0;
   }
   emit(state,detail=''){this.state=state;this.onState(state,detail);}
@@ -129,7 +152,7 @@ class KiwiReceiver {
   }
   connect(){
       this.pausedAt=0;
-      this.nextTime=0;this.rate=0;this.configured=false;this.lastFrame=0;this.startAt=Date.now();this.ignoreUntil=0;this.lastTuneAt=0;this.lastMeterAt=0;
+      this.nextFrame=0;this.resample=null;this.rate=0;this.configured=false;this.lastFrame=0;this.startAt=Date.now();this.ignoreUntil=0;this.lastTuneAt=0;this.lastMeterAt=0;
       // Use native external API path; do not identify as the Kiwi web frontend.
       const ws=new WebSocket(RX_ORIGIN.replace('https:','wss:')+'/'+Math.floor(Date.now()/1000)+'/SND');
       this.ws=ws;ws.binaryType='arraybuffer';
@@ -200,21 +223,23 @@ class KiwiReceiver {
     const a=decodeAudio(packet);
     if(!a||!this.configured||!this.rate||!this.ctx||!this.gain||Date.now()<this.ignoreUntil)return;
     const ctx=this.ctx;if(ctx.state!=='running')return;
-    const now=ctx.currentTime;
+    const now=ctx.currentTime,rate=ctx.sampleRate;
     this.lastFrame=Date.now();
     if(this.state!=='live')this.liveSince=this.lastFrame;
     if(this.lastFrame-this.liveSince>=30000)this.retried=false;
-    // Bound latency: clear accumulated buffers rather than playing stale radio audio.
-    // Keep already scheduled samples across ordinary tuning changes.
-    // 220 ms initial jitter cushion absorbs short receiver/network pauses.
-    // Only reset on genuine excessive backlog; if starved, restart from now.
-    if(this.nextTime>now+1.1){this.flush();}
-    if(this.nextTime<now+.006){this.nextTime=now+.22;}
-    const buf=ctx.createBuffer(1,a.samples.length,Math.round(this.rate));
-    buf.copyToChannel(a.samples,0);
+    // Keep one output sample clock until a real discontinuity, even on retune.
+    if(this.nextFrame>(now+1.1)*rate)this.flush();
+    if(!this.resample||this.nextFrame<(now+.006)*rate){
+      this.nextFrame=Math.round((now+.22)*rate);
+      this.resample=makeResampler(rate);
+    }
+    const samples=this.resample(a.samples,this.rate);
+    if(!samples.length)return;
+    const buf=ctx.createBuffer(1,samples.length,rate);
+    buf.copyToChannel(samples,0);
     const src=ctx.createBufferSource();src.buffer=buf;src.connect(this.gain);this.sources.add(src);
     src.onended=()=>{this.sources.delete(src);try{src.disconnect()}catch{}};
-    src.start(this.nextTime);this.nextTime+=buf.duration;
+    src.start(this.nextFrame/rate);this.nextFrame+=samples.length;
     if(Date.now()-this.lastMeterAt>=150){this.lastMeterAt=Date.now();this.onMeter(a.rssi);}
     if(this.state!=='live')this.emit('live','Živý příjem · DL0HC · Německo');
   }
@@ -235,7 +260,7 @@ class KiwiReceiver {
     if(delay===0)commit();else this.retuneTimer=setTimeout(commit,delay);
   }
   setVolume(value){this.volume=Math.max(0,Math.min(1,Number(value)));if(this.gain&&this.ctx)this.gain.gain.setTargetAtTime(this.volume,this.ctx.currentTime,.015);}
-  flush(){for(const src of this.sources){try{src.stop();src.disconnect()}catch{}}this.sources.clear();this.nextTime=0;}
+  flush(){for(const src of this.sources){try{src.stop();src.disconnect()}catch{}}this.sources.clear();this.nextFrame=0;this.resample=null;}
   disconnect() {
     clearTimeout(this.retryTimer);this.retryTimer=null;this.configured=false;
     clearInterval(this.keepalive);clearInterval(this.watchdog);clearTimeout(this.retuneTimer);this.retuneTimer=null;
@@ -251,5 +276,5 @@ class KiwiReceiver {
 }
 window.KiwiReceiver=KiwiReceiver;
 // Pure protocol helpers exposed for deterministic, offline tests.
-window.HeritageKiwiProtocol={decodeAudio,messageFields,tuneCommand};
+window.HeritageKiwiProtocol={decodeAudio,messageFields,tuneCommand,makeResampler};
 })();
