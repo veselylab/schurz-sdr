@@ -161,9 +161,21 @@ function moveShaft(turns,id=null,motor=false){
  updateReading();rx.retune(hz,bw)
 }
 $('qrp').onclick=()=>recall('qrp',band.q);$('qrs').onclick=()=>recall('qrs',band.s);
-function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
+function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='PageUp')d=100;else if(e.key==='PageDown')d=-100;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
 $('knob').addEventListener('keydown',key);
-$('knob').addEventListener('wheel',e=>{e.preventDefault();tune(hz+(e.deltaY>0?-step:step))},{passive:false})
+// A mouse notch is one step. Touchpads send many small deltas, so add them up.
+let wheelSum=0;
+$('knob').addEventListener('wheel',e=>{
+ e.preventDefault();
+ // Browsers turn Shift+wheel into horizontal scrolling.
+ const delta=(e.deltaY||(e.shiftKey?e.deltaX:0))*(e.deltaMode?33:1);
+ if(!delta)return;
+ if(delta*wheelSum<0)wheelSum=0;
+ wheelSum+=delta;
+ if(Math.abs(wheelSum)<50)return;
+ wheelSum=0;
+ tune(hz-Math.sign(delta)*(e.shiftKey?100:10))
+},{passive:false});
 const tuningState=()=>({position,band});
 const cancelVfoDrag=bindTuning($('knob'),tuningState,moveShaft,panelAxes);
 function cancelPanelDrag(){
