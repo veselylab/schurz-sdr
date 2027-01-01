@@ -16,9 +16,13 @@ let preset=null;
 function showPreset(){
  for(const id of ['qrp','qrs']) $(id).setAttribute('aria-pressed',String(preset===id));
 }
+// Name the receiver on the glass only when connecting takes noticeably long.
+let waitTimer=null,waiting=false;
 const rx=new KiwiReceiver({onState:(state,detail)=>{
  const status=$('rxdetail');
- const notice=state==='error'||detail.startsWith('Obnovuji příjem')||detail.includes('pozastaveno');
+ if(state!=='connecting'){clearTimeout(waitTimer);waitTimer=null;waiting=false}
+ else if(waitTimer===null)waitTimer=setTimeout(()=>{waiting=true;status.classList.remove('speech')},1500);
+ const notice=state==='error'||waiting||detail.startsWith('Obnovuji příjem')||detail.includes('pozastaveno');
  status.classList.toggle('speech',!notice);
  status.textContent=detail;
  const active=state==='live'||state==='connecting';
