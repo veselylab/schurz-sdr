@@ -12,7 +12,7 @@ function bindTuning(el,read,change) {
    const r=el.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
    const x=e.clientX-cx,y=e.clientY-cy;
    el.setPointerCapture(e.pointerId);
-   drag={id:e.pointerId,x,y,cx,cy,w:el.clientWidth||r.width,edge:Math.hypot(x,y)>r.width*.23,axis:null,band:read().band};
+   drag={id:e.pointerId,x,y,cx,cy,w:r.width||el.clientWidth,edge:Math.hypot(x,y)>r.width*.23,axis:null,band:read().band};
  });
  function move(e){
    const d=drag;

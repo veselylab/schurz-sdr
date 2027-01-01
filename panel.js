@@ -1,0 +1,149 @@
+'use strict';
+// The shaft covers a different frequency range on each band. Print all four
+// scales at the same pitch, and round only when sending a carrier to the SDR.
+const WIN={w:314,h:210}, ROW=WIN.h/4, LP=58, TAU=2*Math.PI;
+const VISIBLE_HZ=8000, DIVISION_HZ=100, LABEL_HZ=2000;
+function dialX(f,center){return WIN.w/2+(f-center)*WIN.w/VISIBLE_HZ}
+function strip(c,b,y,turns){
+  const center=b.lo+offsetHz(b,turns);
+  const x=f=>dialX(f,center);
+  // Extend past the edges for numbers that are partly behind the bezel.
+  const extent=VISIBLE_HZ*.62;
+  const start=Math.max(b.lo,Math.ceil((center-extent)/DIVISION_HZ)*DIVISION_HZ);
+  const end=Math.min(b.hi,center+extent);
+  const left=Math.max(0,x(b.lo)),right=Math.min(WIN.w,x(b.hi));
+  c.fillStyle='#21160b';
+  c.fillRect(left,y+8.5,right-left,1.1);
+  c.font='19.5px Dial,"Arial Narrow",sans-serif';
+  c.textAlign='center';
+  for(let f=start;f<=end;f+=DIVISION_HZ){
+    const major=f%1000===0,mid=f%500===0,width=major?1.9:mid?1.1:.65;
+    c.fillRect(x(f)-width/2,y+9,width,major?13:mid?10:6.5);
+    if(f%LABEL_HZ===0)c.fillText((f/1e6).toFixed(3),x(f),y+41.5);
+  }
+  for(const [f,color] of [[b.q,'#b5251a'],[b.s,'#2c7a4b']]){
+    c.fillStyle=color;
+    c.beginPath();
+    c.moveTo(x(f)-5,y+2.6);
+    c.lineTo(x(f)+5,y+2.6);
+    c.lineTo(x(f),y+11);
+    c.fill();
+  }
+}
+
+const $=id=>document.getElementById(id);
+const rig=$('rig'),win=$('dial'),knob=$('wheel'),handle=$('handle');
+const keys=Array.from($('filters').children);
+const BW=keys.map(b=>Number(b.dataset.hz));
+const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+let lp=0,glow=0,on=false,frame=0,lastPaint=0,mask=null;
+let shutter,rims,dims,lamps;
+function scheduleDraw(){if(!frame)frame=requestAnimationFrame(draw)}
+function load(name,container){
+  const image=new Image();
+  image.alt='';
+  if(container)container.appendChild(image);
+  else image.onload=scheduleDraw;
+  image.src='assets/'+name+'.webp';
+  return image;
+}
+function ok(image){return image.complete&&image.naturalWidth>0}
+function setupPanel(){
+  for(const event of ['load','error'])$('face').addEventListener(event,scheduleDraw);
+  lamps=keys.map((key,i)=>{
+    const lamp=load('lamp'+i,$('lamps'));
+    lamp.style.top=(i*LP)+'px';
+    load('kd'+i,key);
+    load('kl'+i,key);
+    return lamp;
+  });
+  shutter=load('shutter');
+  rims=Array.from({length:12},(_,i)=>load('rim'+i));
+  dims=Array.from({length:24},(_,i)=>load('dim'+i));
+  lp=BANDS.indexOf(band);
+  fit();
+  document.fonts?.load('20px Dial').then(scheduleDraw,()=>{});
+  window.addEventListener('resize',fit);
+  if('ResizeObserver' in window)new ResizeObserver(fit).observe(document.body);
+}
+function fit(){
+  const s=Math.min(document.body.clientWidth/390,document.body.clientHeight/784,1.35);
+  rig.style.setProperty('--scale',s);
+  const ratio=Math.min(4,Math.max(2,s*(devicePixelRatio||1)));
+  for(const [canvas,w,h] of [[win,WIN.w,WIN.h],[knob,252,252]]){
+    canvas.width=Math.round(w*ratio);
+    canvas.height=Math.round(h*ratio);
+    canvas.getContext('2d').setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+  }
+  scheduleDraw();
+}
+function drawWin(){
+  const c=win.getContext('2d'),y=lp*ROW,w=WIN.w,h=WIN.h;c.fillStyle="#151210";c.fillRect(0,0,w,h);c.globalCompositeOperation='source-over';
+  c.fillStyle='#efe2bd';c.fillRect(0,y-1,w,ROW+2);
+  c.save();c.beginPath();c.rect(0,y-1,w,ROW+2);c.clip();
+  for(let i=0;i<4;i++){if(Math.abs(i-lp)<1.05){strip(c,BANDS[i],i*ROW,position);}if(i){c.fillStyle='rgba(60,40,15,.35)';c.fillRect(0,i*ROW-.3,w,.6)}}
+  /* prosvícení žárovkou / zhasnutý papír */
+  c.globalCompositeOperation='multiply';
+  let g=c.createRadialGradient(w/2,y+ROW*.62,8,w/2,y+ROW*.62,w*.6);
+  const L=(a,b)=>`rgb(${a.map((v,i)=>Math.round(b[i]+(v-b[i])*glow)).join()})`;
+  g.addColorStop(0,L([255,246,208],[74,67,54]));g.addColorStop(.45,L([255,222,146],[62,56,45]));g.addColorStop(1,L([222,150,66],[44,39,31]));c.fillStyle=g;c.fillRect(0,y-1,w,ROW+2);
+  c.globalCompositeOperation='source-over';
+  /* stín hrany clony na archu */
+  g=c.createLinearGradient(0,y,0,y+ROW);g.addColorStop(0,'rgba(20,9,0,.72)');g.addColorStop(.13,'rgba(20,9,0,.12)');g.addColorStop(.3,'rgba(20,9,0,0)');g.addColorStop(.9,'rgba(20,9,0,0)');g.addColorStop(1,'rgba(20,9,0,.35)');c.fillStyle=g;c.fillRect(0,y-1,w,ROW+2);c.restore();
+  if(ok(shutter))c.drawImage(shutter,0,y+ROW/2-183.75,w,367.5);
+  /* teplý odlesk žárovky na hranách průzoru */
+  if(glow>.02){c.fillStyle=`rgba(255,190,90,${.5*glow})`;c.fillRect(0,y+ROW-.2,w,.7);g=c.createLinearGradient(0,y+ROW,0,y+ROW+26);g.addColorStop(0,`rgba(255,170,70,${.13*glow})`);g.addColorStop(1,'rgba(255,170,70,0)');c.fillStyle=g;c.fillRect(0,y+ROW,w,26);g=c.createLinearGradient(0,y,0,y-26);g.addColorStop(0,`rgba(255,170,70,${.10*glow})`);g.addColorStop(1,'rgba(255,170,70,0)');c.fillStyle=g;c.fillRect(0,y-26,w,26)}
+  /* ryska: drát těsně před clonou */
+  c.fillStyle='rgba(0,0,0,.28)';c.fillRect(w/2+1.2,0,1.3,h);c.fillStyle='#15100a';c.fillRect(w/2-.55,0,1.1,h);
+  c.fillStyle='rgba(190,175,145,.28)';c.fillRect(w/2-.55,0,.35,y);c.fillRect(w/2-.55,y+ROW,.35,h);
+  /* sklo a stín rámu */
+  g=c.createLinearGradient(0,0,0,11);g.addColorStop(0,'rgba(0,0,0,.75)');g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(0,0,w,11);
+  g=c.createLinearGradient(0,0,9,0);g.addColorStop(0,'rgba(0,0,0,.6)');g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(0,0,9,h);
+  g=c.createLinearGradient(0,0,w*.62,h);g.addColorStop(0,'rgba(255,250,235,.10)');g.addColorStop(.42,'rgba(255,250,235,.035)');g.addColorStop(.425,'rgba(255,250,235,0)');c.fillStyle=g;c.fillRect(0,0,w,h)}
+
+// Fixed illumination, 40 scallops and a rotating finger recess. Adjacent
+// lighting samples blend as the knob passes between the prerendered angles.
+function drawKnob(){
+  const c=knob.getContext('2d');
+  const angle=(position*TAU+38*Math.PI/180)%TAU;
+  c.clearRect(0,0,252,252);
+  const rim=rims[Math.round(angle/TAU*40*rims.length)%rims.length];
+  const readyRim=ok(rim)?rim:rims.find(ok);
+  if(readyRim)c.drawImage(readyRim,0,0,252,252);
+  const x=96+60*Math.cos(angle),y=96+60*Math.sin(angle);
+  const f=angle/TAU*dims.length,i=Math.floor(f);
+  const a=dims[i%dims.length],b=dims[(i+1)%dims.length];
+  const first=ok(a)?a:dims.find(ok);
+  if(first)c.drawImage(first,x,y,60,60);
+  if(ok(b)){
+    c.globalAlpha=f-i;
+    c.drawImage(b,x,y,60,60);
+    c.globalAlpha=1;
+  }
+}
+function moveMask(to,duration){
+  mask=null;
+  if(duration&&!motion.matches&&lp!==to)mask={from:lp,to,start:performance.now(),duration};
+  else lp=to;
+  scheduleDraw();
+}
+function draw(now){
+  frame=0;
+  if(drive)advanceDrive(now);
+  if(mask){
+    const t=clamp((now-mask.start)/mask.duration,0,1);
+    lp=mask.to+(mask.from-mask.to)*(1-t)**3;
+    if(t===1)mask=null;
+  }
+  const elapsed=clamp(now-lastPaint,1,50);
+  lastPaint=now;
+  const target=on?1:0;
+  glow+=(target-glow)*(1-Math.exp(-elapsed/(on?200:110)));
+  if(Math.abs(target-glow)<.01||motion.matches)glow=target;
+  handle.style.transform='translateY('+(lp*LP)+'px)';
+  lamps.forEach((lamp,i)=>lamp.classList.toggle('lit',Math.abs(lp-i)<.16));
+  drawWin();
+  drawKnob();
+  if($('face').complete)rig.classList.add('ready');
+  if(mask||glow!==target||drive)scheduleDraw();
+}
