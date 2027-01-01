@@ -1,6 +1,5 @@
 'use strict';
-// Dry, quiet mechanical sounds. Neither effect sends commands to the SDR.
-// Fetch the two short samples up front, but unlock audio only on a user gesture.
+// Fetch the mechanical samples up front. Unlock audio only on a user gesture.
 const mechanics=(()=>{
   function sample(name){
     const data=fetch('assets/'+name+'.wav')
@@ -15,7 +14,7 @@ const mechanics=(()=>{
       return decoded.get(ctx);
     };
   }
-  const motor=sample('motor'),detent=sample('detent');
+  const toggle=sample('toggle'),detent=sample('detent'),motor=sample('motor');
   let running=null;
 
   // A preset can be interrupted by hand, switched to the other stop, or
@@ -65,43 +64,63 @@ const mechanics=(()=>{
     src.stop(end+.01);
   }
 
-  // With the receiver off the lever is still a physical control. Allow a
-  // single short click, without opening a network channel or changing the
-  // phone's playback session. Dispose of the temporary context promptly.
-  let local=null,release;
+  // Switch sounds have a short-lived output of their own. They work before
+  // the first power-on and keep playing when the receiver closes its context.
+  let local=null;
   function releaseLocal(){
-    clearTimeout(release);
-    const ctx=local;
+    const bus=local;
+    if(!bus)return;
     local=null;
-    if(ctx&&ctx.state!=='closed')ctx.close().catch(()=>{});
+    clearTimeout(bus.timer);
+    if(bus.ctx.state!=='closed')bus.ctx.close().catch(()=>{});
+    bus.rx.releasePlayback(bus);
   }
-  async function click(rx,direction){
-    let ctx=rx.ctx,output=rx.gain;
-    if(!ctx){
+  function controls(rx){
+    if(local?.ctx.state==='closed')releaseLocal();
+    if(!local){
       const Audio=window.AudioContext||window.webkitAudioContext;
-      if(!Audio)return;
-      if(!local||local.state==='closed')local=new Audio();
-      ctx=local;
-      output=ctx.destination;
-      clearTimeout(release);
-      release=setTimeout(releaseLocal,650);
-      if(ctx.state!=='running')ctx.resume().catch(()=>{});
+      if(!Audio)return null;
+      const bus={rx,active:0};
+      rx.requestPlayback(bus);
+      try{bus.ctx=new Audio()}
+      catch{rx.releasePlayback(bus);return null}
+      local=bus;
     }
-    const buffer=await detent(ctx);
-    if(!buffer||ctx.state==='closed'||(ctx!==rx.ctx&&ctx!==local))return;
-    const src=ctx.createBufferSource(),level=ctx.createGain();
-    src.buffer=buffer;
-    src.playbackRate.value=direction>0?1.025:.975;
-    level.gain.value=ctx===local ? .077 : .14;
-    src.connect(level);
-    level.connect(output);
-    src.onended=()=>{src.disconnect();level.disconnect()};
-    src.start();
+    // A suspended context or failed download might never fire "ended".
+    clearTimeout(local.timer);
+    local.timer=setTimeout(releaseLocal,2500);
+    if(local.ctx.state!=='running')local.ctx.resume().catch(()=>{});
+    return local;
   }
-  // An unavailable or unsupported sample must never interrupt tuning.
+  async function click(rx,load,rate,volume){
+    const bus=controls(rx);
+    if(!bus)return;
+    const {ctx}=bus;
+    bus.active++;
+    function finish(){
+      if(bus!==local||--bus.active)return;
+      clearTimeout(bus.timer);
+      // Leave enough time for the last samples to reach the speaker.
+      bus.timer=setTimeout(releaseLocal,180);
+    }
+    try{
+      const buffer=await load(ctx);
+      if(!buffer||bus!==local||ctx.state==='closed'){finish();return}
+      const src=ctx.createBufferSource(),level=ctx.createGain();
+      src.buffer=buffer;
+      src.playbackRate.value=rate;
+      level.gain.value=volume;
+      src.connect(level);
+      level.connect(ctx.destination);
+      src.onended=()=>{src.disconnect();level.disconnect();finish()};
+      src.start();
+    }catch{finish()}
+  }
+  // Missing sound effects must never interrupt the radio.
   return {
     brake,releaseLocal,
     spin:(...args)=>spin(...args).catch(()=>{}),
-    click:(...args)=>click(...args).catch(()=>{})
+    power:(rx,on)=>click(rx,toggle,on?1:.84,.16).catch(()=>{}),
+    band:(rx,direction)=>click(rx,detent,direction>0?1.025:.975,.145).catch(()=>{})
   };
 })();

@@ -35,13 +35,17 @@ class KiwiReceiver {
     this.onMeter=callbacks.onMeter||(()=>{});
     this.state='idle'; this.ws=null;this.ctx=null;this.gain=null;this.sources=new Set();
     this.playbackSession=null;
+    this.playbackUsers=new Set();
     this.hz=14060000; this.width=250; this.volume=.55;this.rate=0;this.nextTime=0;
     this.keepalive=null;this.watchdog=null;this.retuneTimer=null;this.lastFrame=0;this.startAt=0;this.ignoreUntil=0;this.configured=false;this.lastTuneAt=0;this.lastMeterAt=0;
   }
   emit(state,detail=''){this.state=state;this.onState(state,detail);}
   send(command){if(this.ws?.readyState===WebSocket.OPEN)this.ws.send(command);}
-  requestPlayback(){
-    // On iOS, identify the live receiver as media before creating the AudioContext.
+  // Controls and RF use independent contexts but share one iOS audio session.
+  // Change the category before opening either context. An OFF click may outlive RF.
+  requestPlayback(owner=this){
+    this.playbackUsers.add(owner);
+    if(this.playbackSession)return;
     try {
       const session=window.navigator?.audioSession;
       if(!session)return;
@@ -51,7 +55,9 @@ class KiwiReceiver {
       this.playbackSession={session,previous};
     } catch { /* Audio Session is optional. Keep the existing Web Audio path. */ }
   }
-  releasePlayback(){
+  releasePlayback(owner=this){
+    this.playbackUsers.delete(owner);
+    if(this.playbackUsers.size)return;
     const saved=this.playbackSession;
     this.playbackSession=null;
     if(!saved)return;

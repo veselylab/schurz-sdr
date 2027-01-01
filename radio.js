@@ -22,7 +22,6 @@ const rx=new KiwiReceiver({onState:(state,detail)=>{
  status.classList.toggle('speech',!notice);
  status.textContent=detail;
  const active=state==='live'||state==='connecting';
- if(active)mechanics.releaseLocal();
  on=active;rig.classList.toggle('powered',active);scheduleDraw();
  $('qrp').disabled=$('qrs').disabled=!active;
  if(!active){stopDrive();preset=null;showPreset()}
@@ -32,7 +31,13 @@ rx.setVolume(.55);
 window.addEventListener('pointerdown',()=>rx.resumeAudio?.(),true);
 window.addEventListener('keydown',()=>rx.resumeAudio?.(),true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)rx.resumeAudio?.()});
-$('listen').onclick=()=>{if(rx.state==='live'||rx.state==='connecting')rx.stop();else rx.start(hz,bw)};
+$('listen').onclick=()=>{
+ const powerOn=rx.state!=='live'&&rx.state!=='connecting';
+ // Unlock both paths inside the same tap. Disconnect the radio immediately on OFF.
+ mechanics.power(rx,powerOn);
+ if(powerOn)rx.start(hz,bw);
+ else rx.stop();
+};
 window.addEventListener('pagehide',()=>{stopDrive();writeMemory();mechanics.releaseLocal();rx.stop()});
 $('listen').addEventListener('click',writeMemory);
 
@@ -44,7 +49,7 @@ function selectBand(i){
  const next=BANDS[clamp(i,0,3)];
  moveMask(BANDS.indexOf(next),140);
  if(next===band)return;
- mechanics.click(rx,BANDS.indexOf(next)-BANDS.indexOf(band));
+ mechanics.band(rx,BANDS.indexOf(next)-BANDS.indexOf(band));
  stopDrive();preset=null;band=next;hz=carrierAt(band,position);render();persist()
 }
 handle.addEventListener('pointerdown',e=>{
