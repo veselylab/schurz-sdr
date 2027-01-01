@@ -47,10 +47,10 @@ const mechanics=(()=>{
     src.playbackRate.linearRampToValueAtTime(1,t+rise);
     src.playbackRate.setValueAtTime(1,end-rise);
     src.playbackRate.linearRampToValueAtTime(.58,end);
-    // About -46 dBFS at the receiver's normal listening level.
+    // About -37 dBFS at the receiver's normal listening level.
     level.gain.setValueAtTime(0,t);
-    level.gain.linearRampToValueAtTime(.11,t+rise*.66);
-    level.gain.setValueAtTime(.11,end-rise*.66);
+    level.gain.linearRampToValueAtTime(.3,t+rise*.66);
+    level.gain.setValueAtTime(.3,end-rise*.66);
     level.gain.linearRampToValueAtTime(0,end);
     src.connect(level);
     level.connect(cut);
