@@ -92,6 +92,36 @@ const mechanics=(()=>{
     if(local.ctx.state!=='running')local.ctx.resume().catch(()=>{});
     return local;
   }
+  // While the receiver plays, its context is already awake. Opening another
+  // one for a 250 ms click loses the attack, or all of it, on iPhones.
+  async function detentClick(rx,rate,volume){
+    const ctx=rx.ctx;
+    if(ctx?.state!=='running')return click(rx,detent,rate,volume);
+    const buffer=await detent(ctx);
+    if(!buffer)return;
+    if(ctx.state!=='running')return click(rx,detent,rate,volume);
+    play(ctx,buffer,rate,volume);
+  }
+  function play(ctx,buffer,rate,volume,done){
+    const src=ctx.createBufferSource(),level=ctx.createGain();
+    src.buffer=buffer;
+    src.playbackRate.value=rate;
+    level.gain.value=volume;
+    src.connect(level);
+    level.connect(ctx.destination);
+    src.onended=()=>{src.disconnect();level.disconnect();done?.()};
+    // A small lead keeps the attack inside a freshly opened output.
+    src.start(ctx.currentTime+.015);
+  }
+  // Called when the lever is grabbed: wake the output and decode the click.
+  function prime(rx){
+    if(rx.ctx?.state==='running'){detent(rx.ctx);return}
+    const bus=controls(rx);
+    if(!bus)return;
+    clearTimeout(bus.timer);
+    bus.timer=setTimeout(releaseLocal,10000);
+    detent(bus.ctx);
+  }
   async function click(rx,load,rate,volume){
     const bus=controls(rx);
     if(!bus)return;
@@ -100,20 +130,14 @@ const mechanics=(()=>{
     function finish(){
       if(bus!==local||--bus.active)return;
       clearTimeout(bus.timer);
-      // Leave enough time for the last samples to reach the speaker.
-      bus.timer=setTimeout(releaseLocal,180);
+      // Stay awake for the next switch movement before closing.
+      bus.timer=setTimeout(releaseLocal,1500);
     }
     try{
       const buffer=await load(ctx);
+      if(buffer&&bus===local&&ctx.state!=='running')await ctx.resume();
       if(!buffer||bus!==local||ctx.state==='closed'){finish();return}
-      const src=ctx.createBufferSource(),level=ctx.createGain();
-      src.buffer=buffer;
-      src.playbackRate.value=rate;
-      level.gain.value=volume;
-      src.connect(level);
-      level.connect(ctx.destination);
-      src.onended=()=>{src.disconnect();level.disconnect();finish()};
-      src.start();
+      play(ctx,buffer,rate,volume,finish);
     }catch{finish()}
   }
   // Missing sound effects must never interrupt the radio.
@@ -121,6 +145,7 @@ const mechanics=(()=>{
     brake,releaseLocal,
     spin:(...args)=>spin(...args).catch(()=>{}),
     power:(rx,on)=>click(rx,toggle,on?1:.84,.16).catch(()=>{}),
-    band:(rx,direction)=>click(rx,detent,direction>0?1.025:.975,.145).catch(()=>{})
+    prime:rx=>{try{prime(rx)}catch{}},
+    band:(rx,direction)=>detentClick(rx,direction>0?1.025:.975,.3).catch(()=>{})
   };
 })();

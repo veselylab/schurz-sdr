@@ -50,10 +50,11 @@ function writeMemory(){try{localStorage.setItem(STORAGE,JSON.stringify({revision
 function persist(){if(persistTimer===null)persistTimer=setTimeout(()=>{persistTimer=null;writeMemory()},200)}
 let held=null;
 function selectBand(i){
- const next=BANDS[clamp(i,0,3)];
- moveMask(BANDS.indexOf(next),140);
+ const next=BANDS[clamp(i,0,3)],slot=BANDS.indexOf(next);
+ // The detent also clicks when the lever drops back into the same slot.
+ if(next!==band||Math.abs(lp-slot)>.1)mechanics.band(rx,slot-BANDS.indexOf(band)||slot-lp);
+ moveMask(slot,140);
  if(next===band)return;
- mechanics.band(rx,BANDS.indexOf(next)-BANDS.indexOf(band));
  stopDrive();preset=null;band=next;hz=carrierAt(band,position);render();persist()
 }
 handle.addEventListener('pointerdown',e=>{
@@ -61,6 +62,7 @@ handle.addEventListener('pointerdown',e=>{
  e.preventDefault();
  stopDrive();
  handle.setPointerCapture(e.pointerId);
+ mechanics.prime(rx);
  const pitch=LP*panelScale;
  moveMask(lp,0);
  held={id:e.pointerId,y:panelAxes(e.clientX,e.clientY).y,start:BANDS.indexOf(band),from:lp,pitch};
