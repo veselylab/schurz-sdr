@@ -135,6 +135,8 @@ class KiwiReceiver {
       this.ws=ws;ws.binaryType='arraybuffer';
       ws.onopen=()=>{
         if(this.ws!==ws)return;
+        // A slow socket handshake must not use up the first-audio timeout.
+        this.startAt=Date.now();
         this.send('SET auth t=kiwi p=');
         if(!this.retried)this.emit('connecting','Připojeno k DL0HC, čekám na zvuk…');
       };
@@ -156,8 +158,13 @@ class KiwiReceiver {
           return;
         }
         if(this.pausedAt){this.pausedAt=0;this.startAt=now;if(this.lastFrame)this.lastFrame=now;}
-        if(now-this.startAt>12000&&!this.lastFrame){this.stop('error','Přijímač neposlal použitelný audio stream. Zkus později.');return;}
-        if(this.lastFrame&&now-this.lastFrame>8000)this.recover('Audio stream byl přerušen. Zkus později.');
+        if(!this.lastFrame&&now-this.startAt>=12000){
+          this.recover(ws.readyState===WebSocket.OPEN
+            ?'Z DL0HC nepřišel zvuk. Zkus přijímač zapnout později.'
+            :'Spojení s DL0HC se nepodařilo navázat. Zkus to později.');
+          return;
+        }
+        if(this.lastFrame&&now-this.lastFrame>8000)this.recover('Příjem z DL0HC se přerušil. Zkus to později.');
       },1000);
   }
   receive(packet) {
