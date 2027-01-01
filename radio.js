@@ -22,6 +22,7 @@ const rx=new KiwiReceiver({onState:(state,detail)=>{
  status.classList.toggle('speech',!notice);
  status.textContent=detail;
  const active=state==='live'||state==='connecting';
+ if(active)mechanics.releaseLocal();
  on=active;rig.classList.toggle('powered',active);scheduleDraw();
  $('qrp').disabled=$('qrs').disabled=!active;
  if(!active){stopDrive();preset=null;showPreset()}
@@ -32,7 +33,7 @@ window.addEventListener('pointerdown',()=>rx.resumeAudio?.(),true);
 window.addEventListener('keydown',()=>rx.resumeAudio?.(),true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)rx.resumeAudio?.()});
 $('listen').onclick=()=>{if(rx.state==='live'||rx.state==='connecting')rx.stop();else rx.start(hz,bw)};
-window.addEventListener('pagehide',()=>{stopDrive();writeMemory();rx.stop()});
+window.addEventListener('pagehide',()=>{stopDrive();writeMemory();mechanics.releaseLocal();rx.stop()});
 $('listen').addEventListener('click',writeMemory);
 
 let persistTimer=null;
@@ -43,6 +44,7 @@ function selectBand(i){
  const next=BANDS[clamp(i,0,3)];
  moveMask(BANDS.indexOf(next),140);
  if(next===band)return;
+ mechanics.click(rx,BANDS.indexOf(next)-BANDS.indexOf(band));
  stopDrive();preset=null;band=next;hz=carrierAt(band,position);render();persist()
 }
 handle.addEventListener('pointerdown',e=>{
@@ -104,12 +106,13 @@ function render(){
 // The knob, four dial strips and receiver follow one shaft, even in transit.
 function stopDrive(){
  if(!drive)return;
+ mechanics.brake();
  drive=null; preset=null; showPreset(); writeMemory()
 }
 function recall(id,target){
  if($(id).disabled||held||drive?.id===id)return;
  const end=turnsAt(band,target),distance=Math.abs(end-position);
- drive=null;
+ stopDrive();
  if(distance<1e-8||motion.matches){
    moveShaft(end,id);return
  }
@@ -121,9 +124,13 @@ function recall(id,target){
 }
 function advanceDrive(now){
  const d=drive;
- if(d.time===null)d.time=now;
+ if(d.time===null){
+   d.time=now;
+   mechanics.spin(rx,d.duration,d.ramp);
+ }
  const t=(now-d.time)/1000, r=d.ramp, left=d.duration-t;
  if(left<=0){
+   mechanics.brake();
    drive=null;moveShaft(d.end,d.id,true);writeMemory();return
  }
  const travel=t<r?t*t/(2*r):left<r?d.duration-r-left*left/(2*r):t-r/2;

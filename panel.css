@@ -13,14 +13,40 @@ body {
 }
 /* Blender render coordinates, in a single uniformly scaled 390 x 784 plane. */
 #rig {
-  position:absolute; left:50%; top:50%; width:390px; height:784px;
+  position:absolute; left:50%; top:50%; width:390px; height:796px;
   transform:translate(-50%,-50%) scale(var(--scale,1));
   visibility:hidden;
 }
 #rig.ready { visibility:visible }
 #rig > *, #rig img { position:absolute }
 #rig img, canvas, header, #lamps, #rxdetail { display:block; pointer-events:none }
-#face { left:0; top:0; width:100%; height:100% }
+#face { left:0; top:0; width:390px; height:784px }
+/* Extend the painted panel by 12 px between the keys and the nameplate.
+   The original lower screws, plate, edge and corner radii move together. */
+#plinth {
+  inset:auto 0 0; height:52px; pointer-events:none;
+}
+#plinth::before, #plinth::after {
+  content:""; position:absolute;
+  background:url("assets/base.webp") no-repeat; background-size:390px 784px;
+}
+#plinth::before {
+  left:85px; top:5px; width:297px; height:21px;
+  background-image:linear-gradient(#0006,transparent 7px,#0002 14px),url("assets/base.webp");
+  background-position:0 0,-47px -15px;
+  background-size:100% 100%,390px 784px;
+  filter:brightness(.77);
+  --seam:linear-gradient(transparent,#000 2px,#000 14px,transparent 21px),
+         linear-gradient(90deg,transparent,#000 11px,#000 calc(100% - 5px),transparent);
+  -webkit-mask-image:var(--seam);
+  -webkit-mask-composite:source-in;
+  mask-image:var(--seam);
+  mask-composite:intersect;
+}
+#plinth::after {
+  inset:0; background-position:0 bottom;
+  clip-path:polygon(0 0,40px 0,40px 22px,88px 22px,88px 19px,296px 19px,296px 25px,350px 25px,351px 17.8px,378px 17.8px,378px 0,100% 0,100% 100%,0 100%);
+}
 #dial { left:38px; top:100px; width:314px; height:210px }
 header { left:0; top:24px; width:390px; height:40px }
 /* Continue the wrinkle paint behind the original raised SCHURZ badge.

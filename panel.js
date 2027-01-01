@@ -67,7 +67,7 @@ function setupPanel(){
   if('ResizeObserver' in window)new ResizeObserver(fit).observe(document.body);
 }
 function fit(){
-  const s=Math.min(document.body.clientWidth/390,document.body.clientHeight/784,1.35);
+  const s=Math.min(document.body.clientWidth/390,document.body.clientHeight/rig.offsetHeight,1.35);
   rig.style.setProperty('--scale',s);
   const ratio=Math.min(4,Math.max(2,s*(devicePixelRatio||1)));
   for(const [canvas,w,h] of [[win,WIN.w,WIN.h],[knob,252,252]]){
