@@ -1,8 +1,9 @@
 'use strict';
 // Shaft turns are the sole tuning coordinate. Round only the receiver readout.
-const TRAVEL=70, VISIBLE_TURNS=8;
+const TRAVEL=70;
 function turnsAt(b,hz){return (hz-b.lo)*TRAVEL/(b.hi-b.lo)}
-function carrierAt(b,turns){return b.lo+Math.round(turns*(b.hi-b.lo)/TRAVEL)}
+function offsetHz(b,turns){return turns*(b.hi-b.lo)/TRAVEL}
+function carrierAt(b,turns){return b.lo+Math.round(offsetHz(b,turns))}
 function bindTuning(el,read,change) {
  let drag=null;
  el.addEventListener('pointerdown',e=>{

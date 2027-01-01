@@ -37,7 +37,7 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
 <div id="rxdetail" role="status"></div>
 <footer><span>HOMEBREW BY OK1JDV</span></footer>
 </main>
-<script src="vfo.js?v=16"></script><script src="kiwi.js?v=5"></script>
+<script src="vfo.js?v=17"></script><script src="kiwi.js?v=5"></script>
 <script>
 'use strict';
 const BANDS=[{id:'80',lo:3500000,hi:3570000,q:3560000,s:3555000},{id:'40',lo:7000000,hi:7040000,q:7030000,s:7035000},{id:'30',lo:10100000,hi:10130000,q:10116000,s:10125000},{id:'20',lo:14000000,hi:14070000,q:14060000,s:14055000}];
@@ -53,11 +53,16 @@ let position=clamp(Number.isFinite(saved.turns)?saved.turns:
 let hz=carrierAt(band,position),frame=0;
 let bw=[4,5].includes(saved.revision)&&[100,250,500,1000].includes(saved.bw)?saved.bw:500;
 let drive=null;
+// All four windows use the 80 m scale. The shared shaft covers a different span on each band.
+const VISIBLE_HZ=8000;
+function dialPercent(deltaHz){return deltaHz*100/VISIBLE_HZ}
 function draw(now){
  frame=0;
  if(drive)advanceDrive(now);
- const shift='translate3d('+(-position*100/VISIBLE_TURNS)+'%,0,0)';
- for(const strip of scales)strip.style.transform=shift;
+ for(let i=0;i<scales.length;i++){
+   const shift=-dialPercent(offsetHz(BANDS[i],position));
+   scales[i].style.transform='translate3d('+shift+'%,0,0)';
+ }
  $('knob').style.setProperty('--angle',(position*360+38)+'deg');
 }
 function scheduleDraw(){if(!frame)frame=requestAnimationFrame(draw)}
@@ -138,13 +143,13 @@ function banks(){buttonBank($('filters'),[[100,'100 Hz'],[250,'250 Hz'],[500,'50
 function format(n){return (n/1000000).toFixed(6)}
 BANDS.forEach((b,i)=>{
  const strip=scales[i],marks=document.createDocumentFragment();
- const offset=f=>(50+turnsAt(b,f)*100/VISIBLE_TURNS)+'%';
+ const offset=f=>(50+dialPercent(f-b.lo))+'%';
  strip.style.willChange='transform';
  for(let t=b.lo;t<=b.hi;t+=100){
    const tick=document.createElement('div');
    tick.className='tick'+(t%1000===0?' major':t%500===0?' mid':'');
    tick.style.left=offset(t);
-   if(t%((b.hi-b.lo)>40000?2000:1000)===0){
+   if(t%2000===0){
      const num=document.createElement('span');num.className='number';
      num.textContent=(t/1e6).toFixed(3);tick.append(num)
    }
