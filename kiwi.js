@@ -242,7 +242,11 @@ class KiwiReceiver {
       }
       for(const field of fields){
         const i=field.indexOf('='), key=i<0?field:field.slice(0,i),val=i<0?'':field.slice(i+1);
-        if(key==='badp'&&val!=='0'){this.stop('error',this.receiver.name+' nepovolil externí přístup (kód '+val+').');return;}
+        if(key==='badp'&&val!=='0'){
+          // A site that wants a password or refuses this client is no use now.
+          this.nextReceiver(this.receiver.name+' teď nepustil SCHURZ dovnitř (kód '+val+').');
+          return;
+        }
         if(key==='audio_rate'&&Number(val)>0)this.send('SET AR OK in='+Math.round(Number(val))+' out='+Math.round(this.ctx?.sampleRate||44100));
         if(key==='sample_rate'){
           const rate=Number(val);if(!Number.isFinite(rate)||rate<8000||rate>96000)continue;
