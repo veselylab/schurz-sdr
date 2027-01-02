@@ -77,6 +77,32 @@ function makeResampler(outputRate) {
     return out.subarray(0,n);
   };
 }
+const FADE=64;
+// Fade from the audio that was due next into the audio that replaces it.
+function join(from,to) {
+  const out=to.slice(),n=Math.min(FADE,from.length,out.length);
+  for(let i=0;i<n;i++){const w=(i+1)/(n+1);out[i]=from[i]*(1-w)+to[i]*w;}
+  return out;
+}
+// Shorten a packet by 20 to 52 samples without changing the pitch. Cut where
+// the waveform best matches itself, which for a CW tone is a whole period.
+function shorten(x) {
+  let best=-2,at=0,drop=0;
+  for(let p=40;p+52+FADE<=x.length;p+=96){
+    for(let d=20;d<=52;d++){
+      let xy=0,xx=1e-12,yy=1e-12;
+      for(let i=0;i<FADE;i++){const a=x[p+i],b=x[p+d+i];xy+=a*b;xx+=a*a;yy+=b*b;}
+      const match=xy/Math.sqrt(xx*yy);
+      if(match>best){best=match;at=p;drop=d;}
+    }
+  }
+  if(!drop)return x;
+  const out=new Float32Array(x.length-drop);
+  out.set(x.subarray(0,at));
+  out.set(join(x.subarray(at,at+FADE),x.subarray(at+drop)),at);
+  return out;
+}
+
 class KiwiReceiver {
   constructor(callbacks={}) {
     this.onState=callbacks.onState||(()=>{});
@@ -86,6 +112,7 @@ class KiwiReceiver {
     this.playbackSession=null;
     this.playbackUsers=new Set();
     this.hz=14060000; this.width=250; this.volume=.55;this.rate=0;this.nextFrame=0;this.resample=null;
+    this.leads=[];this.draining=false;this.skipped=null;
     this.keepalive=null;this.watchdog=null;this.retuneTimer=null;this.lastFrame=0;this.startAt=0;this.ignoreUntil=0;this.configured=false;this.lastTuneAt=0;this.lastMeterAt=0;
   }
   get receiver(){return RECEIVERS[this.receiverIndex];}
@@ -201,9 +228,11 @@ class KiwiReceiver {
       ws.onerror=()=>{if(this.ws===ws)this.recover('Spojení s '+name+' se nezdařilo. Zkontroluj síť nebo to zkus později.');};
       ws.onclose=e=>{if(this.ws!==ws)return;
         // 1005 means the close frame carried no status, even when wasClean is true.
-        if([1005,1006,1011,1012,1013].includes(e.code)){
+        if([1001,1005,1006,1011,1012,1013].includes(e.code)){
           this.recover('Spojení s '+name+' se přerušilo. Zkus přijímač znovu zapnout.');
-        }else this.stop('error',name+' ukončil spojení ('+e.code+').');
+        }else if(e.code===1008)this.stop('error',name+' ukončil spojení ('+e.code+').');
+      // Any other close: do not knock again here, try the next site.
+      else this.nextReceiver(name+' ukončil spojení ('+e.code+').');
       };
       this.keepalive=setInterval(()=>this.send('SET keepalive'),1000);
       this.watchdog=setInterval(()=>{
@@ -266,7 +295,7 @@ class KiwiReceiver {
             this.ignoreUntil=Date.now()+150;
           }
         }
-        if(key==='freq_offset'&&Number(val)!==0){this.stop('error',this.receiver.name+' má nepodporovaný frekvenční offset.');return;}
+        if(key==='freq_offset'&&Number(val)!==0){this.nextReceiver(this.receiver.name+' má nepodporovaný frekvenční offset.');return;}
       }
       return;
     }
@@ -278,12 +307,14 @@ class KiwiReceiver {
     if(this.state!=='live')this.liveSince=this.lastFrame;
     if(this.lastFrame-this.liveSince>=30000)this.retried=false;
     // Keep one output sample clock until a real discontinuity, even on retune.
-    if(this.nextFrame>(now+1.1)*rate)this.flush();
     if(!this.resample||this.nextFrame<(now+.006)*rate){
       this.nextFrame=Math.round((now+.22)*rate);
       this.resample=makeResampler(rate);
+      this.leads=[];this.draining=false;this.skipped=null;this.leadSince=now;
     }
-    const samples=this.resample(a.samples,this.rate);
+    const input=this.catchUp(a.samples,now,this.nextFrame/rate-now);
+    if(!input)return;
+    const samples=this.resample(input,this.rate);
     if(!samples.length)return;
     const buf=ctx.createBuffer(1,samples.length,rate);
     buf.copyToChannel(samples,0);
@@ -292,6 +323,29 @@ class KiwiReceiver {
     src.start(this.nextFrame/rate);this.nextFrame+=samples.length;
     if(Date.now()-this.lastMeterAt>=150){this.lastMeterAt=Date.now();this.onMeter(a.rssi);}
     if(this.state!=='live')this.emit('live','Živý příjem · '+this.receiver.name+' · '+this.receiver.country);
+  }
+  // A network stall followed by a burst leaves extra audio in the queue, and
+  // the delay would stay until power-off. Remove it a few milliseconds at a time.
+  catchUp(samples,now,lead) {
+    // Far behind: play what is queued, skip once, then continue near live.
+    if(lead>(this.skipped?.6:1.1)){
+      this.skipped??=samples.slice(0,FADE);
+      return null;
+    }
+    if(this.skipped){
+      samples=join(this.skipped,samples);
+      this.skipped=null;this.leads=[];this.leadSince=now;
+    }
+    // The smallest lead of the last 5 s is what this connection never needed.
+    this.leads.push({now,lead});
+    while(this.leads[0].now<now-5)this.leads.shift();
+    const spare=Math.min(...this.leads.map(l=>l.lead));
+    if(now-this.leadSince<5||spare<=.225)this.draining=false;
+    else if(spare>.27)this.draining=true;
+    if(!this.draining)return samples;
+    const out=shorten(samples),cut=(samples.length-out.length)/this.rate;
+    for(const l of this.leads)l.lead-=cut;
+    return out;
   }
   retune(hz,width) {
     if(hz===this.hz&&width===this.width)return;
@@ -310,7 +364,7 @@ class KiwiReceiver {
     if(delay===0)commit();else this.retuneTimer=setTimeout(commit,delay);
   }
   setVolume(value){this.volume=Math.max(0,Math.min(1,Number(value)));if(this.gain&&this.ctx)this.gain.gain.setTargetAtTime(this.volume,this.ctx.currentTime,.015);}
-  flush(){for(const src of this.sources){try{src.stop();src.disconnect()}catch{}}this.sources.clear();this.nextFrame=0;this.resample=null;}
+  flush(){for(const src of this.sources){try{src.stop();src.disconnect()}catch{}}this.sources.clear();this.nextFrame=0;this.resample=null;this.leads=[];this.draining=false;this.skipped=null;}
   disconnect() {
     clearTimeout(this.openTimer);this.openTimer=null;
     clearTimeout(this.retryTimer);this.retryTimer=null;this.configured=false;
@@ -327,5 +381,5 @@ class KiwiReceiver {
 }
 window.KiwiReceiver=KiwiReceiver;
 // Pure protocol helpers exposed for deterministic, offline tests.
-window.HeritageKiwiProtocol={decodeAudio,messageFields,tuneCommand,makeResampler};
+window.HeritageKiwiProtocol={decodeAudio,messageFields,tuneCommand,makeResampler,shorten};
 })();
