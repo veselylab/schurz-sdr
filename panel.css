@@ -25,6 +25,12 @@ body {
 #bandplate { left:12px; top:642px; width:112px; height:36.4px }
 /* Legends of the filter keys, from wide to narrow. */
 #filterkeys { left:88px; top:346px; width:280px; height:48px }
+/* Darken only the wrinkle paint. Remove this layer and the header filter
+   to get the original grey chassis back. */
+#shade { left:0; top:0; width:390px; height:796px; z-index:1 }
+header, #handle, #knob { z-index:2 }
+#rxdetail { z-index:3 }
+header::before, header::after { filter:brightness(.55) }
 /* Extend the painted panel by 12 px between the keys and the nameplate.
    The original lower screws, plate, edge and corner radii move together. */
 #plinth {
