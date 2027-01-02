@@ -87,13 +87,14 @@ function panelAxes(x,y){
   return {x,y};
 }
 function setupPanel(){
-  for(const id of ['face','bandplate'])
+  for(const id of ['face','bandplate','filterkeys'])
     for(const event of ['load','error'])$(id).addEventListener(event,scheduleDraw);
   lamps=keys.map((key,i)=>{
     const lamp=load('lamp'+i,$('lamps'));
     lamp.style.top=(i*LP)+'px';
-    load('kd'+i,key);
-    load('kl'+i,key);
+    // Key images are numbered from narrow to wide.
+    load('kd'+(3-i),key);
+    load('kl'+(3-i),key);
     return lamp;
   });
   shutter=load('shutter');
@@ -197,6 +198,6 @@ function draw(now){
   lamps.forEach((lamp,i)=>lamp.classList.toggle('lit',Math.abs(lp-i)<.16));
   drawWin();
   drawKnob();
-  if($('face').complete&&$('bandplate').complete)rig.classList.add('ready');
+  if($('face').complete&&$('bandplate').complete&&$('filterkeys').complete)rig.classList.add('ready');
   if(mask||glow!==target||drive)scheduleDraw();
 }

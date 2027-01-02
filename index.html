@@ -26,10 +26,10 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/dial.woff2">
   <link rel="preload" as="fetch" href="assets/toggle.wav" crossorigin>
   <link rel="preload" as="fetch" href="assets/detent.wav" crossorigin>
-  <link rel="stylesheet" href="panel.css?v=22">
+  <link rel="stylesheet" href="panel.css?v=23">
   <script defer src="vfo.js?v=19"></script>
   <script defer src="kiwi.js?v=13"></script>
-  <script defer src="panel.js?v=4"></script>
+  <script defer src="panel.js?v=5"></script>
   <script defer src="mechanics.js?v=4"></script>
   <script defer src="radio.js?v=8"></script>
 </head>
@@ -38,16 +38,17 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
     <canvas id="dial" aria-hidden="true"></canvas>
     <img id="face" alt="" src="assets/base.webp" fetchpriority="high">
     <img id="bandplate" alt="" src="assets/bandplate.webp">
+    <img id="filterkeys" alt="" src="assets/filterkeys.webp">
     <div id="plinth" aria-hidden="true"></div>
     <header>
       <h1 aria-label="SCHURZ CW SDR"><span>SCHURZ</span></h1>
     </header>
     <div id="lamps" aria-hidden="true"></div>
     <div id="filters" role="group" aria-label="Šířka CW filtru">
-      <button data-hz="100" aria-label="Filtr 100 Hz"></button>
-      <button data-hz="250" aria-label="Filtr 250 Hz"></button>
-      <button data-hz="500" aria-label="Filtr 500 Hz"></button>
       <button data-hz="1000" aria-label="Filtr 1 kHz"></button>
+      <button data-hz="500" aria-label="Filtr 500 Hz"></button>
+      <button data-hz="250" aria-label="Filtr 250 Hz"></button>
+      <button data-hz="100" aria-label="Filtr 100 Hz"></button>
     </div>
     <div id="handle" role="slider" tabindex="0" aria-label="Pásmo" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="3">
       <img alt="" src="assets/lever.webp">
