@@ -26,12 +26,12 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/dial.woff2">
   <link rel="preload" as="fetch" href="assets/toggle.wav" crossorigin>
   <link rel="preload" as="fetch" href="assets/detent.wav" crossorigin>
-  <link rel="stylesheet" href="panel.css?v=24">
-  <script defer src="vfo.js?v=19"></script>
+  <link rel="stylesheet" href="panel.css?v=25">
+  <script defer src="vfo.js?v=20"></script>
   <script defer src="kiwi.js?v=15"></script>
-  <script defer src="panel.js?v=6"></script>
+  <script defer src="panel.js?v=7"></script>
   <script defer src="mechanics.js?v=4"></script>
-  <script defer src="radio.js?v=8"></script>
+  <script defer src="radio.js?v=9"></script>
 </head>
 <body>
   <main id="rig" aria-label="Schurz CW SDR">
@@ -40,6 +40,7 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
     <img id="bandplate" alt="" src="assets/bandplate.webp">
     <img id="filterkeys" alt="" src="assets/filterkeys.webp">
     <div id="plinth" aria-hidden="true"></div>
+    <img id="presetkeys" alt="" src="assets/presetkeys.webp">
     <header>
       <h1 aria-label="SCHURZ CW SDR"><span>SCHURZ</span></h1>
     </header>
@@ -50,7 +51,7 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
       <button data-hz="250" aria-label="Filtr 250 Hz"></button>
       <button data-hz="100" aria-label="Filtr 100 Hz"></button>
     </div>
-    <img id="shade" alt="" src="assets/shade.webp?v=2">
+    <img id="shade" alt="" src="assets/shade.webp?v=3">
     <div id="handle" role="slider" tabindex="0" aria-label="Pásmo" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="3">
       <img alt="" src="assets/lever.webp">
     </div>
@@ -58,8 +59,10 @@ if (location.hostname === 'veselylab.github.io' && location.pathname === '/schur
     <div id="knob" tabindex="0" role="slider" aria-label="Hlavní ladění VFO"></div>
     <button id="listen" aria-pressed="false" aria-label="START RX"><img src="assets/off.webp" alt=""></button>
     <div id="presets" role="group" aria-label="Předvolby">
-      <button id="qrp" aria-label="QRP" aria-pressed="false" disabled><img src="assets/p0.webp" alt=""></button>
-      <button id="qrs" aria-label="QRS" aria-pressed="false" disabled><img src="assets/p1.webp" alt=""></button>
+      <button id="qrp" aria-label="QRP" aria-pressed="false" disabled><img src="assets/preset-qrp.webp" alt=""></button>
+      <button id="qrs" aria-label="QRS" aria-pressed="false" disabled><img src="assets/preset-qrs.webp" alt=""></button>
+      <button id="sota" aria-label="SOTA" aria-pressed="false" disabled><img src="assets/preset-sota.webp" alt=""></button>
+      <button id="iota" aria-label="IOTA" aria-pressed="false" disabled><img src="assets/preset-iota.webp" alt=""></button>
     </div>
     <div id="rxdetail" role="status"></div>
   </main>

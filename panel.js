@@ -4,6 +4,16 @@
 const WIN={w:314,h:210}, ROW=WIN.h/4, LP=58, TAU=2*Math.PI;
 const VISIBLE_HZ=8000, DIVISION_HZ=100, LABEL_HZ=2000;
 function dialX(f,center){return WIN.w/2+(f-center)*WIN.w/VISIBLE_HZ}
+function drawMark(c,x,y,color,edge){
+  c.fillStyle=color;
+  c.beginPath();
+  c.moveTo(x-5,y+2.6);
+  c.lineTo(x+5,y+2.6);
+  c.lineTo(x,y+11);
+  c.closePath();
+  c.fill();
+  if(edge){c.strokeStyle=edge;c.lineWidth=.8;c.stroke()}
+}
 function strip(c,b,y,turns){
   const center=b.lo+offsetHz(b,turns);
   const x=f=>dialX(f,center);
@@ -21,14 +31,7 @@ function strip(c,b,y,turns){
     c.fillRect(x(f)-width/2,y+9,width,major?13:mid?10:6.5);
     if(f%LABEL_HZ===0)c.fillText((f/1e6).toFixed(3),x(f),y+41.5);
   }
-  for(const [f,color] of [[b.q,'#b5251a'],[b.s,'#2c7a4b']]){
-    c.fillStyle=color;
-    c.beginPath();
-    c.moveTo(x(f)-5,y+2.6);
-    c.lineTo(x(f)+5,y+2.6);
-    c.lineTo(x(f),y+11);
-    c.fill();
-  }
+  for(const p of PRESETS)if(!p.edge)drawMark(c,x(b[p.id]),y,p.mark);
 }
 
 const $=id=>document.getElementById(id);
@@ -87,7 +90,7 @@ function panelAxes(x,y){
   return {x,y};
 }
 function setupPanel(){
-  for(const id of ['face','bandplate','filterkeys','shade'])
+  for(const id of ['face','bandplate','filterkeys','presetkeys','shade'])
     for(const event of ['load','error'])$(id).addEventListener(event,scheduleDraw);
   lamps=keys.map((key,i)=>{
     const lamp=load('lamp'+i,$('lamps'));
@@ -142,6 +145,11 @@ function drawWin(){
   const L=(a,b)=>`rgb(${a.map((v,i)=>Math.round(b[i]+(v-b[i])*glow)).join()})`;
   g.addColorStop(0,L([255,246,208],[74,67,54]));g.addColorStop(.45,L([255,222,146],[62,56,45]));g.addColorStop(1,L([222,150,66],[44,39,31]));c.fillStyle=g;c.fillRect(0,y-1,w,ROW+2);
   c.globalCompositeOperation='source-over';
+  /* Ivory enamel would take the colour of the lit paper, so paint it after the light. */
+  for(let i=0;i<4;i++)if(Math.abs(i-lp)<1.05)for(const p of PRESETS)if(p.edge){
+    const b=BANDS[i],x=dialX(b[p.id],b.lo+offsetHz(b,position));
+    drawMark(c,x,i*ROW,L([255,251,238],[116,109,94]),p.edge);
+  }
   /* stín hrany clony na archu */
   g=c.createLinearGradient(0,y,0,y+ROW);g.addColorStop(0,'rgba(20,9,0,.72)');g.addColorStop(.13,'rgba(20,9,0,.12)');g.addColorStop(.3,'rgba(20,9,0,0)');g.addColorStop(.9,'rgba(20,9,0,0)');g.addColorStop(1,'rgba(20,9,0,.35)');c.fillStyle=g;c.fillRect(0,y-1,w,ROW+2);c.restore();
   if(ok(shutter))c.drawImage(shutter,0,y+ROW/2-183.75,w,367.5);
@@ -198,6 +206,6 @@ function draw(now){
   lamps.forEach((lamp,i)=>lamp.classList.toggle('lit',Math.abs(lp-i)<.16));
   drawWin();
   drawKnob();
-  if($('face').complete&&$('bandplate').complete&&$('filterkeys').complete&&$('shade').complete)rig.classList.add('ready');
+  if($('face').complete&&$('bandplate').complete&&$('filterkeys').complete&&$('presetkeys').complete&&$('shade').complete)rig.classList.add('ready');
   if(mask||glow!==target||drive)scheduleDraw();
 }

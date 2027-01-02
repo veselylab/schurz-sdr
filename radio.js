@@ -1,5 +1,4 @@
 'use strict';
-const BANDS=[{id:'80',lo:3500000,hi:3570000,q:3560000,s:3555000},{id:'40',lo:7000000,hi:7040000,q:7030000,s:7035000},{id:'30',lo:10100000,hi:10130000,q:10116000,s:10125000},{id:'20',lo:14000000,hi:14070000,q:14060000,s:14055000}];
 const STORAGE='heritage-cw-v1';
 const clamp=(n,l,h)=>Math.max(l,Math.min(h,n));
 function readState(){try{return JSON.parse(localStorage.getItem(STORAGE))||{}}catch{return {}}}
@@ -8,13 +7,13 @@ const saved=readState();
 let band=BANDS.find(b=>b.id===saved.band)||BANDS[3];
 const legacy=saved.memory?.[band.id];
 let position=clamp(Number.isFinite(saved.turns)?saved.turns:
- turnsAt(band,Number.isFinite(legacy)?legacy:band.q),0,TRAVEL);
+ turnsAt(band,Number.isFinite(legacy)?legacy:band.qrp),0,TRAVEL);
 let hz=carrierAt(band,position);
 let bw=[4,5].includes(saved.revision)&&BW.includes(saved.bw)?saved.bw:500;
 let drive=null;
 let preset=null;
 function showPreset(){
- for(const id of ['qrp','qrs']) $(id).setAttribute('aria-pressed',String(preset===id));
+ for(const {id} of PRESETS) $(id).setAttribute('aria-pressed',String(preset===id));
 }
 // Name the receiver on the glass only when connecting takes noticeably long.
 let waitTimer=null,waiting=false;
@@ -27,7 +26,7 @@ const rx=new KiwiReceiver({onState:(state,detail)=>{
  status.textContent=detail;
  const active=state==='live'||state==='connecting';
  on=active;rig.classList.toggle('powered',active);scheduleDraw();
- $('qrp').disabled=$('qrs').disabled=!active;
+ for(const {id} of PRESETS)$(id).disabled=!active;
  if(!active){stopDrive();preset=null;showPreset()}
  $('listen').setAttribute('aria-label',active?'STOP RX':'START RX');$('listen').setAttribute('aria-pressed',String(active));
 }});
@@ -107,8 +106,8 @@ function render(){
   $('knob').setAttribute('aria-valuemin',band.lo);
   $('knob').setAttribute('aria-valuemax',band.hi);
   updateReading();
-  for(const [id,f] of [['qrp',band.q],['qrs',band.s]]){
-    $(id).setAttribute('aria-label',id.toUpperCase()+' '+f/1000+' kHz');
+  for(const {id} of PRESETS){
+    $(id).setAttribute('aria-label',id.toUpperCase()+' '+band[id]/1000+' kHz');
   }
   showPreset();
   rx.retune(hz,bw);
@@ -162,7 +161,7 @@ function moveShaft(turns,id=null,motor=false){
  hz=next;
  updateReading();rx.retune(hz,bw)
 }
-$('qrp').onclick=()=>recall('qrp',band.q);$('qrs').onclick=()=>recall('qrs',band.s);
+for(const {id} of PRESETS)$(id).onclick=()=>recall(id,band[id]);
 function key(e){let d=0;if(['ArrowLeft','ArrowDown'].includes(e.key))d=-step;else if(['ArrowRight','ArrowUp'].includes(e.key))d=step;else if(e.key==='PageUp')d=100;else if(e.key==='PageDown')d=-100;else if(e.key==='Home'){e.preventDefault();tune(band.lo);return}else if(e.key==='End'){e.preventDefault();tune(band.hi);return}else return;e.preventDefault();tune(hz+d)}
 $('knob').addEventListener('keydown',key);
 // A mouse notch is one step. Touchpads send many small deltas, so add them up.

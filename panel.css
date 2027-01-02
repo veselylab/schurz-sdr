@@ -25,6 +25,8 @@ body {
 #bandplate { left:12px; top:642px; width:112px; height:36.4px }
 /* Legends of the filter keys, from wide to narrow. */
 #filterkeys { left:88px; top:346px; width:280px; height:48px }
+/* Four preset keys, cut from the original render of two. */
+#presetkeys { left:124px; top:698px; width:248.4px; height:54px }
 /* Darken only the wrinkle paint. Remove this layer and the header filter
    to get the original grey chassis back. */
 #shade { left:0; top:0; width:390px; height:796px; z-index:1 }
@@ -121,8 +123,8 @@ button img { left:0; top:0; height:100%; width:100%; opacity:0; transition:opaci
 #knob { left:138px; top:414px; width:232px; height:232px }
 #listen { left:37px; top:686px; width:60px; height:66px }
 #listen img { left:5px; top:6px; width:50px; height:52px }
-#presets { display:flex; gap:4px; left:126px; top:701px }
-#presets button { width:120px; height:48px }
+#presets { display:flex; left:124px; top:701px }
+#presets button { width:62.1px; height:48px }
 #rxdetail {
   left:43px; width:304px; top:204px; transform:translateY(-50%);
   text-align:center; font:600 14px/1.35 Arial,sans-serif; color:#ffe4ae;
@@ -138,16 +140,6 @@ button img { left:0; top:0; height:100%; width:100%; opacity:0; transition:opaci
   box-shadow:0 0 0 .6px #36432c,0 0 3px #acff98,0 0 7px #8dfa755e;
 }
 #listen[aria-pressed=true]::after { top:11.5px }
-/* Pair the two engraved legends with the red and green marks on the scale. */
-#qrp { --key:url("assets/p0.webp"); --hue:-42deg }
-#qrs { --key:url("assets/p1.webp"); --hue:85deg }
-#presets button[aria-pressed=true]::after, #presets button:enabled:active::after {
-  content:""; position:absolute; inset:0; pointer-events:none;
-  background:var(--key) center/100% 100% no-repeat;
-  filter:hue-rotate(var(--hue)) saturate(2.4);
-  -webkit-mask-image:radial-gradient(ellipse 32px 13px at 50% 50%,#000 68%,transparent);
-  mask-image:radial-gradient(ellipse 32px 13px at 50% 50%,#000 68%,transparent);
-}
 #rxdetail.speech {
   width:1px; height:1px; padding:0; clip-path:inset(50%); overflow:hidden; white-space:nowrap;
 }
